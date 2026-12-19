@@ -14,15 +14,47 @@ jobs:
         uses: actions/checkout@v4
 
       - name: install dependencies
-        run: sudo apt update && sudo apt install meson libsdl2-dev libpcap-dev libgtk-3-dev
-
-      - name: meson
         run: |
-          cd desmume/src/frontend/posix/
-          meson build
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config libsdl2-dev libglib2.0-dev libpcap-dev zlib1g-dev libgtk-3-dev
 
-      - name: ninja
-        run: ninja -C desmume/src/frontend/posix/build
+      - name: Run standalone texture pack loader test
+        run: |
+          gcc -std=gnu11 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include -c \
+            desmume/src/libretro-common/file/archive_file.c \
+            desmume/src/libretro-common/file/archive_file_zlib.c \
+            desmume/src/libretro-common/file/file_path.c \
+            desmume/src/libretro-common/file/retro_stat.c \
+            desmume/src/libretro-common/formats/png/rpng.c \
+            desmume/src/libretro-common/formats/png/rpng_encode.c \
+            desmume/src/libretro-common/hash/rhash.c \
+            desmume/src/libretro-common/streams/file_stream.c \
+            desmume/src/libretro-common/lists/string_list.c \
+            desmume/src/libretro-common/compat/compat_posix_string.c \
+            desmume/src/libretro-common/compat/compat_strl.c \
+            desmume/src/libretro-common/encodings/encoding_utf.c
+          g++ -std=c++14 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include \
+            tools/test_texture_pack.cpp ./*.o -lz -o test-texture-pack
+          ./test-texture-pack
+          rm -f ./*.o test-texture-pack
+
+      - name: meson (texture-packs=true)
+        run: |
+          meson setup build-on desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=true -Dtexture-packs=true
+          ninja -C build-on
+
+      - name: meson (texture-packs=false)
+        run: |
+          meson setup build-off desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=false -Dtexture-packs=false
+          ninja -C build-off
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desmume-linux-x64
+          path: |
+            build-on/cli/desmume-cli
+            build-on/gtk/desmume
 
   build_gtk2:
     name: Build DeSmuME (Linux/GTK+2)
@@ -91,15 +123,15 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v4
-        
+
       - name: install xcpretty
         run: gem install xcpretty
-      
+
       - name: xcodebuild
         run: |
           cd desmume/src/frontend/cocoa/
           xcodebuild archive -project "DeSmuME (Latest).xcodeproj" -scheme "DeSmuME (macOS App; Universal -- Latest Xcode)" -destination "generic/platform=macOS" -archivePath "$(pwd)/desmume.xcarchive" | xcpretty -c
-      
+
       - name: make zip
         run: |
           cd desmume/src/frontend/cocoa/desmume.xcarchive/Products/Applications/
@@ -110,4 +142,4 @@ jobs:
         with:
           name: macos
           path: desmume/src/frontend/cocoa/desmume.xcarchive/Products/Applications/DeSmuME.app.zip
-          if-no-files-found: error 
+          if-no-files-found: error

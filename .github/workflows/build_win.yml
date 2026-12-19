@@ -16,6 +16,32 @@ jobs:
         with:
           msbuild-architecture: x64
 
+      - name: Run standalone texture pack loader test (MSVC)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /TC /DHAVE_ZLIB /DHAVE_ZLIB_DEFLATE /D_CRT_SECURE_NO_WARNINGS ^
+            /Idesmume\src\libretro-common\include /Idesmume\src\frontend\windows\zlib128 /c ^
+            desmume\src\libretro-common\file\archive_file.c ^
+            desmume\src\libretro-common\file\archive_file_zlib.c ^
+            desmume\src\libretro-common\file\file_path.c ^
+            desmume\src\libretro-common\file\retro_stat.c ^
+            desmume\src\libretro-common\formats\png\rpng.c ^
+            desmume\src\libretro-common\formats\png\rpng_encode.c ^
+            desmume\src\libretro-common\hash\rhash.c ^
+            desmume\src\libretro-common\streams\file_stream.c ^
+            desmume\src\libretro-common\lists\string_list.c ^
+            desmume\src\libretro-common\compat\compat_posix_string.c ^
+            desmume\src\libretro-common\compat\compat_strl.c ^
+            desmume\src\libretro-common\encodings\encoding_utf.c
+          cl /nologo /TP /std:c++14 /EHsc /DHAVE_ZLIB /DHAVE_ZLIB_DEFLATE /D_CRT_SECURE_NO_WARNINGS ^
+            /Idesmume\src\libretro-common\include /Idesmume\src\frontend\windows\zlib128 ^
+            tools\test_texture_pack.cpp *.obj ^
+            desmume\src\frontend\windows\zlib128\zlib-vc8-x64.lib legacy_stdio_definitions.lib ^
+            /Fe:test-texture-pack.exe
+          test-texture-pack.exe
+          del /Q *.obj test-texture-pack.exe
+
       - name: Build solution
         run: |
           SET CL=-Wno-c++11-narrowing
@@ -27,4 +53,3 @@ jobs:
         with:
           name: desmume-win-x64
           path: desmume/src/frontend/windows/__bins/*.exe
-

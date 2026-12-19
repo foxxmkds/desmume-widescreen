@@ -1,5 +1,20 @@
 # WiDeScreen releases
 
+## 1.2.0-dev
+
+- Integrate upstream `TASEmulators/desmume` through `b549f71b` (DeSmuME `0.9.14` core, 713 commits ahead of mkdasher `1.0.0`) with WiDeScreen `1.1.1`'s portable `libretro-common` software texture pack loader.
+- Preserve subtexel fractional UV precision for replacement textures in `0.9.14`'s software rasterizer while leaving stock sampling untouched.
+- Retain upstream macOS Universal (`DeSmuME.app`), Linux GTK+2/CLI, MinGW, and Windows VS2022/VS2026 CI workflows and run the portable loader test across Windows, Linux, and macOS.
+- Keep `DESMUME_VERSION` at `0.9.14` for movie and save-state tracking. Native Windows display, rotation, touch, overlay, and AVI testing remain pending before releasing `1.2.0`.
+
+## 1.1.1
+
+- Replace `libpng` and `GLib` dependencies in `texture_pack.h` with DeSmuME's bundled `libretro-common` (`rpng`, `rhash`, `file_path`, `retro_stat`) and `zlib`, preserving identical `1.1.0` `WIDTHxHEIGHT-SHA256.png` keys and RGBA channel order.
+- Add PNG chunk/bounds pre-validation (64 MiB cap) and fix a `rpng.c` double-free and leak on corrupt deflate streams.
+- Enable Visual Studio 2022 (`v143`) builds, 64-bit MSBuild `make_scmrev.h.js` support, and `NDS_TEXTURE_PACKS` by default in `DeSmuME.vcxproj` and `DeSmuME_Interface.vcxproj`.
+- Make `tools/test_texture_pack.cpp` portable across Windows, Linux and macOS with zero `libpng` or `GLib` dependencies.
+- Modernize GitHub Actions CI (`ubuntu-24.04`, `macos-15`, `windows-2022`) to build all targets and run the loader test on all three operating systems.
+
 ## 1.1.0
 
 - Capture decoded 3D textures by dimensions and pixel hash. Load matching 2× to 32× PNGs in the software renderer.

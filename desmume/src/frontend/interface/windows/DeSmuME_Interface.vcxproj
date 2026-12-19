@@ -402,6 +402,7 @@
     <ClInclude Include="..\..\..\slot2.h" />
     <ClInclude Include="..\..\..\SPU.h" />
     <ClInclude Include="..\..\..\texcache.h" />
+    <ClInclude Include="..\..\..\texture_pack.h" />
     <ClInclude Include="..\..\..\utils\advanscene.h" />
     <ClInclude Include="..\..\..\utils\AsmJit\asmjit.h" />
     <ClInclude Include="..\..\..\utils\AsmJit\config.h" />

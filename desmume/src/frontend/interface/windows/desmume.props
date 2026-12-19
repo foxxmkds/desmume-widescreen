@@ -66,6 +66,7 @@
 	<!-- some defaults and validation of user prefs -->
 	<!-- TODO: throw errors here instead -->
 	<PropertyGroup>
+		<NDS_TEXTURE_PACKS Condition="'$(NDS_TEXTURE_PACKS)' == ''">true</NDS_TEXTURE_PACKS>
 		<SSE_Level Condition="'$(SSE_Level)' == ''">20</SSE_Level>
 		<AVX_Level Condition="'$(AVX_Level)' == ''">0</AVX_Level>
 		<!-- dont use optimizations the compiler cant handle. this isn't accurate to the compiler capabilities but we're only supporting 2010 and 2015 -->
@@ -157,6 +158,7 @@
 			<PreprocessorDefinitions>EXPERIMENTAL_WIFI_COMM=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
 
 			<!-- desmume configuration: features we always have in windows -->
+			<PreprocessorDefinitions Condition="'$(NDS_TEXTURE_PACKS)' == 'true'">NDS_TEXTURE_PACKS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
 			<PreprocessorDefinitions>HAVE_LIBAGG=1;HAVE_JIT=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
 
 		</ClCompile>

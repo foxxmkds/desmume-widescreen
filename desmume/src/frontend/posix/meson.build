@@ -33,10 +33,10 @@ endif
 
 dependencies = [dep_glib2, dep_sdl, dep_pcap, dep_zlib, dep_threads]
 
-# Modified 2026-12-19 for optional software texture packs.
+# Modified 2026-12-19 for optional portable software texture packs (zero libpng/GLib).
 if get_option('texture-packs')
-  dependencies += [dependency('libpng', version: '>=1.6')]
   add_global_arguments('-DNDS_TEXTURE_PACKS', language: 'cpp')
+  add_global_arguments(['-DHAVE_ZLIB', '-DHAVE_ZLIB_DEFLATE'], language: ['c', 'cpp'])
 endif
 
 # Determine the CPU architecture of the target.
@@ -170,6 +170,18 @@ libdesmume_src = [
   '../../libretro-common/rthreads/rthreads.c',
   '../../libretro-common/encodings/encoding_utf.c',
 ]
+
+if get_option('texture-packs')
+  libdesmume_src += [
+    '../../libretro-common/file/archive_file.c',
+    '../../libretro-common/file/archive_file_zlib.c',
+    '../../libretro-common/formats/png/rpng.c',
+    '../../libretro-common/formats/png/rpng_encode.c',
+    '../../libretro-common/hash/rhash.c',
+    '../../libretro-common/streams/file_stream.c',
+    '../../libretro-common/lists/string_list.c',
+  ]
+endif
 
 if have_jit
   if target_cpu_kind_x86

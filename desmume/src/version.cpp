@@ -113,7 +113,7 @@
 #endif
 
 // 2026-12-19. Keep the fork release separate from the serialized core version.
-#define WIDESCREEN_VERSION "1.1.0+upstream.b549f71b"
+#define WIDESCREEN_VERSION "1.2.0-dev"
 #ifdef DEBUG
 	#define DESMUME_SUBVERSION_STRING " WiDeScreen " WIDESCREEN_VERSION " debug"
 #else
