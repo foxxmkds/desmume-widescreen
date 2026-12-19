@@ -1,4 +1,4 @@
-# DeSmuME WiDeScreen 1.1.0
+# DeSmuME WiDeScreen 1.1.1
 
 This fork of [mkdasher’s WiDeScreen Edition](https://github.com/mkdasher/desmume-widescreen/tree/1.0.0) adds optional PNG texture packs to DeSmuME’s software 3D renderer. It keeps mkdasher’s widescreen and Lua recording changes.
 
