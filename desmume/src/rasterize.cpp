@@ -14,6 +14,7 @@
 	You should have received a copy of the GNU General Public License
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026-12-19 for optional PNG texture capture and replacement.
 
 //nothing in this file should be assumed to be accurate
 //
@@ -67,6 +68,9 @@
 #include "./utils/colorspacehandler/colorspacehandler.h"
 #include "filter/filter.h"
 #include "filter/xbrz.h"
+#ifdef NDS_TEXTURE_PACKS
+#include "texture_pack.h"
+#endif
 
 //#undef FORCEINLINE
 //#define FORCEINLINE
@@ -397,6 +401,35 @@ FORCEINLINE FragmentColor RasterizerUnit<RENDERER>::_sample(const float u, const
 	
 	FragmentColor color;
 	color.color = textureData[( iv << this->_currentTexture->GetRenderWidthShift() ) + iu];
+#ifdef NDS_TEXTURE_PACKS
+	// Bilinear within opaque parts of an HD sheet. Preserve alpha cutouts.
+	if (color.a == 31 && this->_currentTexture->HasReplacement())
+	{
+		const float x = fu - 0.5f, y = fv - 0.5f;
+		s32 x0 = s32floor(x), y0 = s32floor(y);
+		const int fx = int((x - x0) * 256), fy = int((y - y0) * 256);
+		s32 x1 = x0 + 1, y1 = y0 + 1;
+		this->_currentTexture->GetRenderSamplerCoordinates(this->_textureWrapMode, x0, y0);
+		this->_currentTexture->GetRenderSamplerCoordinates(this->_textureWrapMode, x1, y1);
+		const int stride = this->_currentTexture->GetRenderWidthShift();
+		FragmentColor p, q, r, s;
+		p.color = textureData[(y0 << stride) + x0];
+		q.color = textureData[(y0 << stride) + x1];
+		r.color = textureData[(y1 << stride) + x0];
+		s.color = textureData[(y1 << stride) + x1];
+		if ((p.a & q.a & r.a & s.a) == 31)
+		{
+			auto blend = [fx, fy](int a, int b, int c, int d) -> u8 {
+				const int top = (a << 8) + (b - a) * fx;
+				const int bottom = (c << 8) + (d - c) * fx;
+				return ((top << 8) + (bottom - top) * fy + 32768) >> 16;
+			};
+			color.r = blend(p.r, q.r, r.r, s.r);
+			color.g = blend(p.g, q.g, r.g, s.g);
+			color.b = blend(p.b, q.b, r.b, s.b);
+		}
+	}
+#endif
 	
 	return color;
 }
@@ -1473,8 +1506,24 @@ SoftRasterizerTexture::SoftRasterizerTexture(TEXIMAGE_PARAM texAttributes, u32 p
 	}
 }
 
+#ifdef NDS_TEXTURE_PACKS
+void SoftRasterizerTexture::_ReleasePackBuffer()
+{
+	if (!_packBuffer) return;
+	nds_pack::resident -= size_t(_renderWidth) * _renderHeight * sizeof(u32);
+	free_aligned(_packBuffer);
+	_packBuffer = nullptr;
+	// Restore the dimensions describing the unmodified stock allocation.
+	_renderWidth = _sizeS * _scalingFactor;
+	_renderHeight = _sizeT * _scalingFactor;
+}
+#endif
+
 SoftRasterizerTexture::~SoftRasterizerTexture()
 {
+#ifdef NDS_TEXTURE_PACKS
+	_ReleasePackBuffer();
+#endif
 	free_aligned(this->_unpackData);
 	free_aligned(this->_deposterizeDstSurface.Surface);
 	free_aligned(this->_customBuffer);
@@ -1529,6 +1578,32 @@ FORCEINLINE void SoftRasterizerTexture::_vflip(s32 &val) const
 
 void SoftRasterizerTexture::Load()
 {
+#ifdef NDS_TEXTURE_PACKS
+	const bool inspect = nds_pack::pack() || nds_pack::dump();
+	if (inspect)
+	{
+		// Native RGBA before deposterization includes the current palette.
+		// Even the 1x path must use the same key as filtered playback.
+		this->Unpack<TexFormat_32bpp>(_unpackData);
+		unsigned scale = 0;
+		_packBuffer = nds_pack::lookup(_unpackData, _sizeS, _sizeT, scale);
+		if (_packBuffer)
+		{
+			_renderData = _packBuffer;
+			_renderWidth = _sizeS * scale;
+			_renderHeight = _sizeT * scale;
+			_renderWidthMask = _renderWidth - 1;
+			_renderHeightMask = _renderHeight - 1;
+			_renderWidthShift = 0;
+			for (unsigned width = _renderWidth; width > 1; width >>= 1)
+				++_renderWidthShift;
+			ColorspaceConvertBuffer8888To6665<false, false>(_renderData, _renderData,
+				_renderWidth * _renderHeight);
+			_isLoadNeeded = false;
+			return;
+		}
+	}
+#endif
 	if (this->_scalingFactor == 1 && !this->_useDeposterize)
 	{
 		this->Unpack<TexFormat_15bpp>((u32 *)this->_renderData);
@@ -1537,7 +1612,10 @@ void SoftRasterizerTexture::Load()
 	{
 		u32 *textureSrc = this->_unpackData;
 		
-		this->Unpack<TexFormat_32bpp>(textureSrc);
+#ifdef NDS_TEXTURE_PACKS
+		if (!inspect)
+#endif
+			this->Unpack<TexFormat_32bpp>(textureSrc);
 		
 		if (this->_useDeposterize)
 		{
@@ -1661,6 +1739,9 @@ void SoftRasterizerTexture::SetUseDeposterize(bool willDeposterize)
 
 void SoftRasterizerTexture::SetScalingFactor(size_t scalingFactor)
 {
+#ifdef NDS_TEXTURE_PACKS
+	_ReleasePackBuffer();
+#endif
 	if (  (scalingFactor != 2) && (scalingFactor != 4) )
 	{
 		scalingFactor = 1;

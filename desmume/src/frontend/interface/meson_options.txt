@@ -23,3 +23,9 @@ option('gdb-stub',
   value: false,
   description: 'Enable gdb stub',
 )
+# Modified 2026-12-19 for optional software texture packs.
+option('texture-packs',
+  type: 'boolean',
+  value: false,
+  description: 'Enable PNG texture dumps and replacements in SoftRasterizer',
+)

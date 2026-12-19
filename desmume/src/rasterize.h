@@ -14,6 +14,7 @@
 	You should have received a copy of the GNU General Public License
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026-12-19 for optional PNG texture capture and replacement.
 
 #ifndef _RASTERIZE_H_
 #define _RASTERIZE_H_
@@ -65,6 +66,10 @@ private:
 	void _vflip(s32 &val) const;
 	
 protected:
+#ifdef NDS_TEXTURE_PACKS
+	u32 *_packBuffer = nullptr;
+	void _ReleasePackBuffer();
+#endif
 	u32 *_unpackData;
 	u32 *_customBuffer;
 	
@@ -81,6 +86,9 @@ public:
 	
 	virtual void Load();
 	
+#ifdef NDS_TEXTURE_PACKS
+	bool HasReplacement() const { return _packBuffer != nullptr; }
+#endif
 	u32* GetUnpackData();
 	
 	u32* GetRenderData();

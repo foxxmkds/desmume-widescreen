@@ -28,6 +28,12 @@ add_global_arguments('-DTARGET_INTERFACE', language: ['c', 'cpp'])
 
 dependencies = [dep_glib2, dep_sdl, dep_pcap, dep_zlib, dep_threads]
 
+# Modified 2026-12-19 for optional software texture packs.
+if get_option('texture-packs')
+  dependencies += [dependency('libpng', version: '>=1.6')]
+  add_global_arguments('-DNDS_TEXTURE_PACKS', language: 'cpp')
+endif
+
 if target_machine.cpu() == 'x86_64'
   add_global_arguments('-DHAVE_JIT', language: ['c', 'cpp'])
   add_global_arguments('-DHOST_64', language: ['c', 'cpp'])
