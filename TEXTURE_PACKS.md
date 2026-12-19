@@ -12,7 +12,16 @@ meson setup build-textures desmume/src/frontend/posix \
 ninja -C build-textures
 ~~~
 
-The separate Meson project under desmume/src/frontend/interface accepts the same texture-packs option. A custom POSIX recorder can define NDS_TEXTURE_PACKS for **all** C++ compilation units and link GLib and libpng. Rebuild from clean sources when toggling the option. The native Windows and Cocoa project files have no build switch for this feature.
+For the shared library on macOS, install Meson, Ninja, pkg-config, SDL2, GLib and libpng. Build from the repository root with Apple Clang.
+
+~~~sh
+meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+ninja -C build-interface
+~~~
+
+This produces `build-interface/libdesmume.dylib`. A host application must load this library and select the software renderer. Set the environment variables below before starting the host.
+
+A custom POSIX recorder can define NDS_TEXTURE_PACKS for **all** C++ compilation units and link GLib and libpng. Rebuild from clean sources when toggling the option. The native Windows and Cocoa project files have no build switch for this feature.
 
 To test the PNG loader on macOS or Linux without a game or an emulator build, run these commands. The test deliberately reports three skipped replacements before the success message.
 

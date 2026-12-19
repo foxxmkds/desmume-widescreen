@@ -106,12 +106,12 @@
 	#define DESMUME_FEATURE_STRING ""
 #endif
 
+// 2026-12-19. Keep the fork release separate from the serialized core version.
+#define WIDESCREEN_VERSION "1.1.0"
 #ifdef DEBUG
-	#define DESMUME_SUBVERSION_STRING " debug"
-#elif defined(PUBLIC_RELEASE)
-	#define DESMUME_SUBVERSION_STRING ""
+	#define DESMUME_SUBVERSION_STRING " WiDeScreen " WIDESCREEN_VERSION " debug"
 #else
-	#define DESMUME_SUBVERSION_STRING " WiDeScreen" 
+	#define DESMUME_SUBVERSION_STRING " WiDeScreen " WIDESCREEN_VERSION
 #endif
 
 #ifdef __INTEL_COMPILER

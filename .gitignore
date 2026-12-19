@@ -74,3 +74,10 @@ xcuserdata/
 /.cproject
 /config.log
 /.project
+
+# Local texture-pack development
+/build-textures/
+/build-interface/
+/test-texture-pack
+/private-captures/
+/pack/
