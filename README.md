@@ -1,4 +1,4 @@
-# DeSmuME WiDeScreen 1.2.0-dev (upstream 0.9.14 integration)
+# DeSmuME WiDeScreen 1.2.0-rc1 (upstream 0.9.14 integration)
 
 **Experimental branch.** This combines [TASEmulators/desmume at `b549f71b`](https://github.com/TASEmulators/desmume/commit/b549f71b83287f265b6d74b9e77ef5d98a617190) (DeSmuME `0.9.14` core) with WiDeScreen `1.1.1`'s portable software texture pack loader (zero `libpng`/`GLib` dependencies) and Windows VS2022 support.
 

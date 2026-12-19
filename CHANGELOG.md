@@ -1,6 +1,6 @@
 # WiDeScreen releases
 
-## 1.2.0-dev
+## 1.2.0-rc1
 
 - Integrate upstream `TASEmulators/desmume` through `b549f71b` (DeSmuME `0.9.14` core, 713 commits ahead of mkdasher `1.0.0`) with WiDeScreen `1.1.1`'s portable `libretro-common` software texture pack loader.
 - Preserve subtexel fractional UV precision for replacement textures in `0.9.14`'s software rasterizer while leaving stock sampling untouched.
