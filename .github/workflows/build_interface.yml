@@ -1,4 +1,4 @@
-name: DeSmuME Interface (DLL/SO)
+name: DeSmuME Interface (DLL/SO/DYLIB)
 
 on:
   - push
@@ -6,80 +6,107 @@ on:
 
 jobs:
   build_linux:
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-24.04
     name: Build Linux
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: sudo apt update && sudo apt install meson libsdl2-dev libpcap-dev
-
-      - name: Build - Meson
         run: |
-          cd desmume/src/frontend/interface/
-          meson build
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config libsdl2-dev libglib2.0-dev libpcap-dev zlib1g-dev
 
-      - name: Build - ninja
-        run: ninja -C desmume/src/frontend/interface/build
+      - name: Build interface (texture-packs=true)
+        run: |
+          meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+          ninja -C build-interface
 
-      - name: Upload artificat
-        uses: actions/upload-artifact@v2
+      - name: Run standalone texture pack loader test
+        run: |
+          gcc -std=gnu11 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include -c \
+            desmume/src/libretro-common/file/archive_file.c \
+            desmume/src/libretro-common/file/archive_file_zlib.c \
+            desmume/src/libretro-common/file/file_path.c \
+            desmume/src/libretro-common/file/retro_stat.c \
+            desmume/src/libretro-common/formats/png/rpng.c \
+            desmume/src/libretro-common/formats/png/rpng_encode.c \
+            desmume/src/libretro-common/hash/rhash.c \
+            desmume/src/libretro-common/streams/file_stream.c \
+            desmume/src/libretro-common/lists/string_list.c \
+            desmume/src/libretro-common/compat/compat_posix_string.c \
+            desmume/src/libretro-common/compat/compat_strl.c \
+            desmume/src/libretro-common/encodings/encoding_utf.c
+          g++ -std=c++14 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include \
+            tools/test_texture_pack.cpp ./*.o -lz -o test-texture-pack
+          ./test-texture-pack
+          rm -f ./*.o test-texture-pack
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: linux
-          path: desmume/src/frontend/interface/build/libdesmume.so
+          name: interface-linux-x64
+          path: build-interface/libdesmume.so
 
   build_macos:
-    runs-on: macos-10.15
-    name: Build MacOS
+    runs-on: macos-15
+    name: Build macOS
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
-      - name: Install MacOS build deps
-        run: brew install coreutils gcc sdl2 meson
+      - name: Install macOS build deps
+        run: brew install meson ninja pkgconf sdl2 glib
 
-      - name: Build - Meson
+      - name: Build interface (texture-packs=true)
         run: |
-          cd desmume/src/frontend/interface/
-          meson build
-        env:
-          CC: gcc-10
-          CXX: g++-10
+          meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+          ninja -C build-interface
 
-      - name: Build - ninja
-        run: ninja -C desmume/src/frontend/interface/build
-        env:
-          CC: gcc-10
-          CXX: g++-10
+      - name: Run standalone texture pack loader test
+        run: |
+          cc -std=gnu11 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include -c \
+            desmume/src/libretro-common/file/archive_file.c \
+            desmume/src/libretro-common/file/archive_file_zlib.c \
+            desmume/src/libretro-common/file/file_path.c \
+            desmume/src/libretro-common/file/retro_stat.c \
+            desmume/src/libretro-common/formats/png/rpng.c \
+            desmume/src/libretro-common/formats/png/rpng_encode.c \
+            desmume/src/libretro-common/hash/rhash.c \
+            desmume/src/libretro-common/streams/file_stream.c \
+            desmume/src/libretro-common/lists/string_list.c \
+            desmume/src/libretro-common/compat/compat_posix_string.c \
+            desmume/src/libretro-common/compat/compat_strl.c \
+            desmume/src/libretro-common/encodings/encoding_utf.c
+          c++ -std=c++14 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/include \
+            tools/test_texture_pack.cpp ./*.o -lz -o test-texture-pack
+          ./test-texture-pack
+          rm -f ./*.o test-texture-pack
 
-      - name: Upload artificat
-        uses: actions/upload-artifact@v2
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: macos
-          path: desmume/src/frontend/interface/build/libdesmume.dylib
+          name: interface-macos-arm64
+          path: build-interface/libdesmume.dylib
 
   build_windows:
-    runs-on: windows-2019
+    runs-on: windows-2022
     name: Build Windows
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [ 'x64', 'x86' ]
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
-      - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
-
-      - name: Build
-        run: |
-          cd desmume\src\frontend\interface\windows
-          MSBuild.exe DeSmuME_Interface.vcxproj /p:configuration="Release Fastbuild" /p:Platform=${{ matrix.arch }}
-
-      - name: Upload artificat
-        uses: actions/upload-artifact@v2
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
         with:
-          name: win-${{ matrix.arch }}
+          msbuild-architecture: x64
+
+      - name: Build interface DLL (x64)
+        run: |
+          msbuild desmume/src/frontend/interface/windows/DeSmuME_Interface.vcxproj /p:configuration="Release Fastbuild" /p:Platform=x64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface-win-x64
           path: desmume/src/frontend/interface/windows/__bins/*.dll
