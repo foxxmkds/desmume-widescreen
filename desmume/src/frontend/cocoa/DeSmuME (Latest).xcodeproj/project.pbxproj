@@ -4868,6 +4868,90 @@
 		ABFEA8CC1BB4EC1100B08C25 /* smooth.c in Sources */ = {isa = PBXBuildFile; fileRef = ABFEA7E41BB4EC1000B08C25 /* smooth.c */; };
 		ABFEA8E81BB4FB3100B08C25 /* truetype.c in Sources */ = {isa = PBXBuildFile; fileRef = ABFEA7E61BB4EC1000B08C25 /* truetype.c */; };
 		ABFEA8EA1BB4FB3200B08C25 /* truetype.c in Sources */ = {isa = PBXBuildFile; fileRef = ABFEA7E61BB4EC1000B08C25 /* truetype.c */; };
+		F0CD22CB0E329D14D5D690AF /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0AF7F266CCB8919AEDFEDA8 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F020706B1155A5D1427D5DA8 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0128D28A7CBD432A805A1FC /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F0693AAE3C4BA898610097F8 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0C878A0B8909293784F7B38 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F036C92C8742C5172548AD23 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F073D8870E863CBFCA738BF4 /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0ABD88C8F2B43D727897CB5 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F008DD56E079FD04C6CA7510 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0C99A60D94FEFE00674135A /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F0D23C97D8B01471858F8C6F /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0A156F4C44F286B1320B222 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F03F663BD568898728E82035 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0F09873AF4A32E27DA708AF /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0E50793CC0A4E56644EC301 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F0324243B1B2DF6608B9B8B3 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0FDD9951ABAFE967EBD1211 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F01427F79AD8CE07F8069794 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F091E5D25BFEABF3ED90CCE1 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F05F4D00C295EF767374AAAF /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0F8F359A88F281CA7D1F8FC /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F069022E397C0C45FA2F6933 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F03C1A926A733203DCD02E41 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F05BBABDF541FE7EB6B711DB /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F07E014D4B617FDA565EDA0B /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F092FFF7486E5950EEF00596 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F06D4B400F982E40F0721FE5 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F07AB55634E6CA8EB8F77180 /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F091F760DBB67CD214051AA2 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F01595F2C4BD95A0FB70250C /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0CACE8189B6D535457DC480 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F0DAC453AA2D806C20F22DA8 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0A536F05F21F592D62C5594 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F00ACF63A080D66484DC0B9E /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0E4B280291751484EC5959E /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0A218215BA577B03EB015B7 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F03EBA3CA4B695A5CA6E5585 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F08DF681F527B1A3CAEDB0D6 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F07DD860CF2667DFCED38559 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F001B70FA6797872E179588C /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0E8B64AD2298F735A5DCEED /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F038CB1E8E6B95593981439C /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0DFB74214D8C668FD661C25 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F0D0FAE69A66107D4CA10CCE /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F02D7CDFE1E8DCAF7469EF53 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F057719548ED73A47110B4A4 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F072473DE717F91704423209 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0D164B6218211F82AC39111 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0DED8C0449F5C71BED95789 /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0F0DC61ACE3530B957CD1FA /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F0EC4AF4C930061ADABECC10 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0F1E4A2EF916C3ECBA4292D /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F0A9CAE84D27BB8CC73CA040 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F07AE587BFB666363F0182D6 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F046824F10CB56D2DC57CCFE /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F07BE75353A2BF3A7B04AD97 /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F075F889A97378D81F179985 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F089784F4766A3BAF25C5627 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F06785325B62A92C50323EE0 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F0E523202BA9512E5387049B /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F07B9A6EA8F4190FF11E6948 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0492D0E2C067F24A7AA34A0 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F095BF1935840CA30074F82F /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F06685AE08174418F642E66C /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F0A16C638B6DBC679CBC8DA1 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0BF270538742E155FA25443 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F018D6DE3DA028A97B3A7B25 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0553159E2FE7DF610820C38 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0AF88CC5BE7E94C0E634224 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0E16A6C44893E740708F51B /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F04C8EB310AD79993FD3DE56 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F0761981D1102E02ACDA96B9 /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0C6E0573EE4A2B869760CA4 /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F09B8A86E63E58051C1A2F73 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0626FA0437F7CF6E0866BA0 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0EEA25FC76D3003BF90B953 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
+		F0A9009A70F1CD396483C015 /* archive_file.c in Sources */ = {isa = PBXBuildFile; fileRef = F020337DB7E9B00D46EE6E84 /* archive_file.c */; };
+		F0E1870ACAF0E69FF700EFF8 /* archive_file_zlib.c in Sources */ = {isa = PBXBuildFile; fileRef = F06D034A4E623B63CAA400EF /* archive_file_zlib.c */; };
+		F07C6C25D788BCE3C03DB47C /* rpng.c in Sources */ = {isa = PBXBuildFile; fileRef = F0AD5162E632219E7CA5624A /* rpng.c */; };
+		F0EE924FCD26EB89A2669E6A /* rpng_encode.c in Sources */ = {isa = PBXBuildFile; fileRef = F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */; };
+		F07E7336B1EC9F581A8154F3 /* rhash.c in Sources */ = {isa = PBXBuildFile; fileRef = F092DAFE704B21919D83F963 /* rhash.c */; };
+		F0BDFE42D39B977F19B97843 /* string_list.c in Sources */ = {isa = PBXBuildFile; fileRef = F07BC78553BEDF708912C2F1 /* string_list.c */; };
+		F0AE938E8C8C1E6C68FB8014 /* file_stream.c in Sources */ = {isa = PBXBuildFile; fileRef = F0E8F917913BE247AEFCEB24 /* file_stream.c */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -5769,6 +5853,14 @@
 		ABFEA7C81BB4EC1000B08C25 /* sfnt.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = sfnt.c; path = sfnt/sfnt.c; sourceTree = "<group>"; };
 		ABFEA7E41BB4EC1000B08C25 /* smooth.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = smooth.c; path = smooth/smooth.c; sourceTree = "<group>"; };
 		ABFEA7E61BB4EC1000B08C25 /* truetype.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = truetype.c; path = truetype/truetype.c; sourceTree = "<group>"; };
+		F009B173F30355A77CA24D78 /* texture_pack.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = texture_pack.h; sourceTree = "<group>"; };
+		F020337DB7E9B00D46EE6E84 /* archive_file.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = archive_file.c; sourceTree = "<group>"; };
+		F06D034A4E623B63CAA400EF /* archive_file_zlib.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = archive_file_zlib.c; sourceTree = "<group>"; };
+		F0AD5162E632219E7CA5624A /* rpng.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = rpng.c; sourceTree = "<group>"; };
+		F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = rpng_encode.c; sourceTree = "<group>"; };
+		F092DAFE704B21919D83F963 /* rhash.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = rhash.c; sourceTree = "<group>"; };
+		F07BC78553BEDF708912C2F1 /* string_list.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = string_list.c; sourceTree = "<group>"; };
+		F0E8F917913BE247AEFCEB24 /* file_stream.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = file_stream.c; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -6245,6 +6337,8 @@
 		AB000DBC1CCC6B0700413F02 /* file */ = {
 			isa = PBXGroup;
 			children = (
+				F020337DB7E9B00D46EE6E84 /* archive_file.c */,
+				F06D034A4E623B63CAA400EF /* archive_file_zlib.c */,
 				AB000DC01CCC6B0700413F02 /* file_path.c */,
 				AB000DC61CCC6B0700413F02 /* retro_dirent.c */,
 				AB000DC71CCC6B0700413F02 /* retro_stat.c */,
@@ -6259,6 +6353,10 @@
 				AB35BD8D1DEBF40800844310 /* encodings */,
 				ABADF1191DEA4CD900A142B1 /* features */,
 				AB000DBC1CCC6B0700413F02 /* file */,
+				F0A4010EBFC441532D5545B3 /* formats */,
+				F099A317918360D126F3EBDE /* hash */,
+				F0CBF0726BC36CD6E3B994D9 /* lists */,
+				F0FF69E5036BAE0E45086735 /* streams */,
 				AB2AB9241C9F9CFA00173B15 /* rthreads */,
 			);
 			path = "libretro-common";
@@ -7068,6 +7166,7 @@
 				AB29B15C18313ACD009B7982 /* slot2.h */,
 				ABD1FE9B1345AC8400AF11D1 /* SPU.h */,
 				ABD1FE9C1345AC8400AF11D1 /* texcache.h */,
+				F009B173F30355A77CA24D78 /* texture_pack.h */,
 				ABD1FE9E1345AC8400AF11D1 /* types.h */,
 				ABD1FE9F1345AC8400AF11D1 /* version.h */,
 				ABD1FEA01345AC8400AF11D1 /* wifi.h */,
@@ -7434,6 +7533,47 @@
 				ABA731651BB51FDC00B26147 /* type1cid.c */,
 			);
 			path = src;
+			sourceTree = "<group>";
+		};
+		F0A4010EBFC441532D5545B3 /* formats */ = {
+			isa = PBXGroup;
+			children = (
+				F0A2DEAF7DC726A3681D09E3 /* png */,
+			);
+			path = formats;
+			sourceTree = "<group>";
+		};
+		F0A2DEAF7DC726A3681D09E3 /* png */ = {
+			isa = PBXGroup;
+			children = (
+				F0AD5162E632219E7CA5624A /* rpng.c */,
+				F0007DA0A80EA49AA87CA1A2 /* rpng_encode.c */,
+			);
+			path = png;
+			sourceTree = "<group>";
+		};
+		F099A317918360D126F3EBDE /* hash */ = {
+			isa = PBXGroup;
+			children = (
+				F092DAFE704B21919D83F963 /* rhash.c */,
+			);
+			path = hash;
+			sourceTree = "<group>";
+		};
+		F0CBF0726BC36CD6E3B994D9 /* lists */ = {
+			isa = PBXGroup;
+			children = (
+				F07BC78553BEDF708912C2F1 /* string_list.c */,
+			);
+			path = lists;
+			sourceTree = "<group>";
+		};
+		F0FF69E5036BAE0E45086735 /* streams */ = {
+			isa = PBXGroup;
+			children = (
+				F0E8F917913BE247AEFCEB24 /* file_stream.c */,
+			);
+			path = streams;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -10247,6 +10387,13 @@
 				8C43E83C27E3CD0100A35F65 /* cocoa_util.mm in Sources */,
 				8C43E83E27E3CD0100A35F65 /* appDelegate.mm in Sources */,
 				8C43E83F27E3CD0100A35F65 /* file_path.c in Sources */,
+				F0CD22CB0E329D14D5D690AF /* archive_file.c in Sources */,
+				F0AF7F266CCB8919AEDFEDA8 /* archive_file_zlib.c in Sources */,
+				F020706B1155A5D1427D5DA8 /* rpng.c in Sources */,
+				F0128D28A7CBD432A805A1FC /* rpng_encode.c in Sources */,
+				F0693AAE3C4BA898610097F8 /* rhash.c in Sources */,
+				F0C878A0B8909293784F7B38 /* string_list.c in Sources */,
+				F036C92C8742C5172548AD23 /* file_stream.c in Sources */,
 				8C43E84027E3CD0100A35F65 /* cheatWindowDelegate.mm in Sources */,
 				8C43E84127E3CD0100A35F65 /* inputPrefsView.mm in Sources */,
 				8C43E84227E3CD0100A35F65 /* preferencesWindowDelegate.mm in Sources */,
@@ -10487,6 +10634,13 @@
 				8C43E9BA27E3CD4C00A35F65 /* troubleshootingWindowDelegate.mm in Sources */,
 				8C43E9C027E3CD4C00A35F65 /* hq3x.cpp in Sources */,
 				8C43E9C427E3CD4C00A35F65 /* file_path.c in Sources */,
+				F073D8870E863CBFCA738BF4 /* archive_file.c in Sources */,
+				F0ABD88C8F2B43D727897CB5 /* archive_file_zlib.c in Sources */,
+				F008DD56E079FD04C6CA7510 /* rpng.c in Sources */,
+				F0C99A60D94FEFE00674135A /* rpng_encode.c in Sources */,
+				F0D23C97D8B01471858F8C6F /* rhash.c in Sources */,
+				F0A156F4C44F286B1320B222 /* string_list.c in Sources */,
+				F03F663BD568898728E82035 /* file_stream.c in Sources */,
 				8C43E9D127E3CD4C00A35F65 /* colorspacehandler.cpp in Sources */,
 				8C43E9D327E3CD4C00A35F65 /* Database.cpp in Sources */,
 				ABDB1BF62E66486E002AD9AF /* ClientVideoOutput.cpp in Sources */,
@@ -10597,6 +10751,13 @@
 				8CCD846B27E40B730024BDD5 /* slot2_gbagame.cpp in Sources */,
 				8CCD846C27E40B730024BDD5 /* slot2_guitarGrip.cpp in Sources */,
 				8CCD846D27E40B730024BDD5 /* file_path.c in Sources */,
+				F0F09873AF4A32E27DA708AF /* archive_file.c in Sources */,
+				F0E50793CC0A4E56644EC301 /* archive_file_zlib.c in Sources */,
+				F0324243B1B2DF6608B9B8B3 /* rpng.c in Sources */,
+				F0FDD9951ABAFE967EBD1211 /* rpng_encode.c in Sources */,
+				F01427F79AD8CE07F8069794 /* rhash.c in Sources */,
+				F091E5D25BFEABF3ED90CCE1 /* string_list.c in Sources */,
+				F05F4D00C295EF767374AAAF /* file_stream.c in Sources */,
 				8CCD846E27E40B730024BDD5 /* ftglyph.c in Sources */,
 				8CCD846F27E40B730024BDD5 /* ftinit.c in Sources */,
 				8CCD847027E40B730024BDD5 /* slot2_mpcf.cpp in Sources */,
@@ -10805,6 +10966,13 @@
 				AB36C7EB27F2C8AE00C763C8 /* slot2_gbagame.cpp in Sources */,
 				AB36C7EC27F2C8AE00C763C8 /* slot2_guitarGrip.cpp in Sources */,
 				AB36C7ED27F2C8AE00C763C8 /* file_path.c in Sources */,
+				F0F8F359A88F281CA7D1F8FC /* archive_file.c in Sources */,
+				F069022E397C0C45FA2F6933 /* archive_file_zlib.c in Sources */,
+				F03C1A926A733203DCD02E41 /* rpng.c in Sources */,
+				F05BBABDF541FE7EB6B711DB /* rpng_encode.c in Sources */,
+				F07E014D4B617FDA565EDA0B /* rhash.c in Sources */,
+				F092FFF7486E5950EEF00596 /* string_list.c in Sources */,
+				F06D4B400F982E40F0721FE5 /* file_stream.c in Sources */,
 				ABDB1BF02E66486E002AD9AF /* ClientVideoOutput.cpp in Sources */,
 				AB36C7EE27F2C8AE00C763C8 /* ftglyph.c in Sources */,
 				AB36C7EF27F2C8AE00C763C8 /* ftinit.c in Sources */,
@@ -11110,6 +11278,13 @@
 				AB53B0582F9D8AB400025334 /* cocoa_util.mm in Sources */,
 				AB53B0592F9D8AB400025334 /* appDelegate.mm in Sources */,
 				AB53B05A2F9D8AB400025334 /* file_path.c in Sources */,
+				F07AB55634E6CA8EB8F77180 /* archive_file.c in Sources */,
+				F091F760DBB67CD214051AA2 /* archive_file_zlib.c in Sources */,
+				F01595F2C4BD95A0FB70250C /* rpng.c in Sources */,
+				F0CACE8189B6D535457DC480 /* rpng_encode.c in Sources */,
+				F0DAC453AA2D806C20F22DA8 /* rhash.c in Sources */,
+				F0A536F05F21F592D62C5594 /* string_list.c in Sources */,
+				F00ACF63A080D66484DC0B9E /* file_stream.c in Sources */,
 				AB53B05B2F9D8AB400025334 /* cheatWindowDelegate.mm in Sources */,
 				AB53B05C2F9D8AB400025334 /* inputPrefsView.mm in Sources */,
 				AB53B05D2F9D8AB400025334 /* preferencesWindowDelegate.mm in Sources */,
@@ -11317,6 +11492,13 @@
 				AB7900D9215B84E50082AE82 /* cocoa_util.mm in Sources */,
 				AB7900DB215B84E50082AE82 /* appDelegate.mm in Sources */,
 				AB7900DC215B84E50082AE82 /* file_path.c in Sources */,
+				F0E4B280291751484EC5959E /* archive_file.c in Sources */,
+				F0A218215BA577B03EB015B7 /* archive_file_zlib.c in Sources */,
+				F03EBA3CA4B695A5CA6E5585 /* rpng.c in Sources */,
+				F08DF681F527B1A3CAEDB0D6 /* rpng_encode.c in Sources */,
+				F07DD860CF2667DFCED38559 /* rhash.c in Sources */,
+				F001B70FA6797872E179588C /* string_list.c in Sources */,
+				F0E8B64AD2298F735A5DCEED /* file_stream.c in Sources */,
 				AB7991272E70B1420030C0A6 /* CocoaDisplayView.mm in Sources */,
 				AB7900DD215B84E50082AE82 /* cheatWindowDelegate.mm in Sources */,
 				AB7900DE215B84E50082AE82 /* inputPrefsView.mm in Sources */,
@@ -11596,6 +11778,13 @@
 				AB79025E215B84F20082AE82 /* compileritem.cpp in Sources */,
 				AB79025F215B84F20082AE82 /* context.cpp in Sources */,
 				AB790260215B84F20082AE82 /* file_path.c in Sources */,
+				F038CB1E8E6B95593981439C /* archive_file.c in Sources */,
+				F0DFB74214D8C668FD661C25 /* archive_file_zlib.c in Sources */,
+				F0D0FAE69A66107D4CA10CCE /* rpng.c in Sources */,
+				F02D7CDFE1E8DCAF7469EF53 /* rpng_encode.c in Sources */,
+				F057719548ED73A47110B4A4 /* rhash.c in Sources */,
+				F072473DE717F91704423209 /* string_list.c in Sources */,
+				F0D164B6218211F82AC39111 /* file_stream.c in Sources */,
 				AB790261215B84F20082AE82 /* cpuinfo.cpp in Sources */,
 				AB790262215B84F20082AE82 /* defs.cpp in Sources */,
 				AB790263215B84F20082AE82 /* func.cpp in Sources */,
@@ -11794,6 +11983,13 @@
 				AB796D5315CDCBA200C59155 /* cocoa_util.mm in Sources */,
 				AB796D5515CDCBA200C59155 /* appDelegate.mm in Sources */,
 				AB000DCB1CCC6B0700413F02 /* file_path.c in Sources */,
+				F0DED8C0449F5C71BED95789 /* archive_file.c in Sources */,
+				F0F0DC61ACE3530B957CD1FA /* archive_file_zlib.c in Sources */,
+				F0EC4AF4C930061ADABECC10 /* rpng.c in Sources */,
+				F0F1E4A2EF916C3ECBA4292D /* rpng_encode.c in Sources */,
+				F0A9CAE84D27BB8CC73CA040 /* rhash.c in Sources */,
+				F07AE587BFB666363F0182D6 /* string_list.c in Sources */,
+				F046824F10CB56D2DC57CCFE /* file_stream.c in Sources */,
 				AB79912B2E70B1420030C0A6 /* CocoaDisplayView.mm in Sources */,
 				AB796D5615CDCBA200C59155 /* cheatWindowDelegate.mm in Sources */,
 				AB796D5915CDCBA200C59155 /* inputPrefsView.mm in Sources */,
@@ -12073,6 +12269,13 @@
 				AB8F3CF91A53AC2600A80BF6 /* compileritem.cpp in Sources */,
 				AB8F3CFA1A53AC2600A80BF6 /* context.cpp in Sources */,
 				AB000DD11CCC6B3A00413F02 /* file_path.c in Sources */,
+				F07BE75353A2BF3A7B04AD97 /* archive_file.c in Sources */,
+				F075F889A97378D81F179985 /* archive_file_zlib.c in Sources */,
+				F089784F4766A3BAF25C5627 /* rpng.c in Sources */,
+				F06785325B62A92C50323EE0 /* rpng_encode.c in Sources */,
+				F0E523202BA9512E5387049B /* rhash.c in Sources */,
+				F07B9A6EA8F4190FF11E6948 /* string_list.c in Sources */,
+				F0492D0E2C067F24A7AA34A0 /* file_stream.c in Sources */,
 				AB8F3CFB1A53AC2600A80BF6 /* cpuinfo.cpp in Sources */,
 				AB8F3CFC1A53AC2600A80BF6 /* defs.cpp in Sources */,
 				AB8F3CFD1A53AC2600A80BF6 /* func.cpp in Sources */,
@@ -12119,6 +12322,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB000DD31CCC6B3B00413F02 /* file_path.c in Sources */,
+				F095BF1935840CA30074F82F /* archive_file.c in Sources */,
+				F06685AE08174418F642E66C /* archive_file_zlib.c in Sources */,
+				F0A16C638B6DBC679CBC8DA1 /* rpng.c in Sources */,
+				F0BF270538742E155FA25443 /* rpng_encode.c in Sources */,
+				F018D6DE3DA028A97B3A7B25 /* rhash.c in Sources */,
+				F0553159E2FE7DF610820C38 /* string_list.c in Sources */,
+				F0AF88CC5BE7E94C0E634224 /* file_stream.c in Sources */,
 				AB455DFD2E8E624A009DEF2B /* ClientGraphicsControl.cpp in Sources */,
 				ABCFA9F6178BDE920030C8BA /* encrypt.cpp in Sources */,
 				ABB3C66C1501C04F00E0C22E /* NDSGameCore.mm in Sources */,
@@ -12383,6 +12593,13 @@
 				ABC858EA28273FEE00A03EA9 /* slot2_gbagame.cpp in Sources */,
 				ABC858EB28273FEE00A03EA9 /* slot2_guitarGrip.cpp in Sources */,
 				ABC858EC28273FEE00A03EA9 /* file_path.c in Sources */,
+				F0E16A6C44893E740708F51B /* archive_file.c in Sources */,
+				F04C8EB310AD79993FD3DE56 /* archive_file_zlib.c in Sources */,
+				F0761981D1102E02ACDA96B9 /* rpng.c in Sources */,
+				F0C6E0573EE4A2B869760CA4 /* rpng_encode.c in Sources */,
+				F09B8A86E63E58051C1A2F73 /* rhash.c in Sources */,
+				F0626FA0437F7CF6E0866BA0 /* string_list.c in Sources */,
+				F0EEA25FC76D3003BF90B953 /* file_stream.c in Sources */,
 				ABC858ED28273FEE00A03EA9 /* ftglyph.c in Sources */,
 				ABC858EE28273FEE00A03EA9 /* ftinit.c in Sources */,
 				ABC858EF28273FEE00A03EA9 /* slot2_mpcf.cpp in Sources */,
@@ -12621,6 +12838,13 @@
 				ABD2CD9E26E05CB000FB15F7 /* slot2_gbagame.cpp in Sources */,
 				ABD2CD9F26E05CB000FB15F7 /* slot2_guitarGrip.cpp in Sources */,
 				ABD2CDA026E05CB000FB15F7 /* file_path.c in Sources */,
+				F0A9009A70F1CD396483C015 /* archive_file.c in Sources */,
+				F0E1870ACAF0E69FF700EFF8 /* archive_file_zlib.c in Sources */,
+				F07C6C25D788BCE3C03DB47C /* rpng.c in Sources */,
+				F0EE924FCD26EB89A2669E6A /* rpng_encode.c in Sources */,
+				F07E7336B1EC9F581A8154F3 /* rhash.c in Sources */,
+				F0BDFE42D39B977F19B97843 /* string_list.c in Sources */,
+				F0AE938E8C8C1E6C68FB8014 /* file_stream.c in Sources */,
 				ABD2CDA126E05CB000FB15F7 /* ftglyph.c in Sources */,
 				ABD2CDA226E05CB000FB15F7 /* ftinit.c in Sources */,
 				ABD2CDA326E05CB000FB15F7 /* slot2_mpcf.cpp in Sources */,
@@ -12854,6 +13078,9 @@
 					_DEBUG,
 					"DEBUG=1",
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				MACOSX_DEPLOYMENT_TARGET = 11.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -12868,6 +13095,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				MACOSX_DEPLOYMENT_TARGET = 11.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -12886,6 +13116,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -12912,6 +13145,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -12937,6 +13173,9 @@
 					NDEBUG,
 					PUBLIC_RELEASE,
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -12965,6 +13204,9 @@
 					NDEBUG,
 					PUBLIC_RELEASE,
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -12988,6 +13230,9 @@
 					NDEBUG,
 					PUBLIC_RELEASE,
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13014,6 +13259,9 @@
 					NDEBUG,
 					PUBLIC_RELEASE,
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13097,6 +13345,9 @@
 					_DEBUG,
 					"DEBUG=1",
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				PRODUCT_NAME = "DeSmuME (Debug, dev+)";
 			};
@@ -13114,6 +13365,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				PRODUCT_NAME = "DeSmuME (dev+)";
 			};
@@ -13158,6 +13412,9 @@
 					_DEBUG,
 					"DEBUG=1",
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.12;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -13175,6 +13432,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					GDB_STUB,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.12;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -13203,6 +13463,9 @@
 					_DEBUG,
 					"DEBUG=1",
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				INFOPLIST_FILE = "openemu/Info (OpenEmu Plug-in).plist";
 				MACOSX_DEPLOYMENT_TARGET = 10.11;
@@ -13232,6 +13495,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					METAL_DISABLE_FOR_BUILD_TARGET,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				INFOPLIST_FILE = "openemu/Info (OpenEmu Plug-in).plist";
 				LLVM_LTO = YES;
@@ -13254,6 +13520,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13280,6 +13549,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13302,6 +13574,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13328,6 +13603,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					NDEBUG,
 					PUBLIC_RELEASE,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_UNROLL_LOOPS = YES;
@@ -13367,6 +13645,9 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					_DEBUG,
 					"DEBUG=1",
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
 				GCC_THREADSAFE_STATICS = NO;
@@ -13425,7 +13706,12 @@
 				GCC_OPTIMIZATION_LEVEL = 3;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = DeSmuME_Prefix.pch;
-				GCC_PREPROCESSOR_DEFINITIONS = NDEBUG;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					NDEBUG,
+					HAVE_ZLIB,
+					HAVE_ZLIB_DEFLATE,
+					NDS_TEXTURE_PACKS,
+				);
 				GCC_STRICT_ALIASING = YES;
 				GCC_SYMBOLS_PRIVATE_EXTERN = YES;
 				GCC_THREADSAFE_STATICS = NO;

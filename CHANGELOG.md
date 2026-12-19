@@ -4,7 +4,7 @@
 
 - Integrate upstream `TASEmulators/desmume` through `b549f71b` (DeSmuME `0.9.14` core, 713 commits ahead of mkdasher `1.0.0`) with WiDeScreen `1.1.1`'s portable `libretro-common` software texture pack loader.
 - Preserve subtexel fractional UV precision for replacement textures in `0.9.14`'s software rasterizer while leaving stock sampling untouched.
-- Retain upstream macOS Universal (`DeSmuME.app`), Linux GTK+2/CLI, MinGW, and Windows VS2022/VS2026 CI workflows and run the portable loader test across Windows, Linux, and macOS.
+- Retain upstream macOS Universal (`DeSmuME.app`), Linux GTK+2/CLI, MinGW, and Windows VS2022/VS2026 CI workflows; enable `NDS_TEXTURE_PACKS` by default in macOS Cocoa `DeSmuME (Latest).xcodeproj` (`DeSmuME.app`) alongside Windows MSVC and Meson `-Dtexture-packs=true`, and run the portable loader test across Windows, Linux, and macOS.
 - Keep `DESMUME_VERSION` at `0.9.14` for movie and save-state tracking. Native Windows display, rotation, touch, overlay, and AVI testing remain pending before releasing `1.2.0`.
 
 ## 1.1.1

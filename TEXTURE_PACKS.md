@@ -18,16 +18,22 @@ meson setup build-textures desmume/src/frontend/posix \
 ninja -C build-textures
 ~~~
 
-### macOS (shared library)
+### macOS (Cocoa app and shared library)
 
-Install `meson`, `ninja`, `pkgconf`, `sdl2` and `glib`. Build from the repository root with Apple Clang.
+The Cocoa Xcode project (`desmume/src/frontend/cocoa/DeSmuME (Latest).xcodeproj`) enables `NDS_TEXTURE_PACKS` by default for `DeSmuME.app`. Launch the app from Terminal to pass the environment variables:
+
+~~~sh
+NDS_TEXTURE_PACK="$PWD/pack" /Applications/DeSmuME.app/Contents/MacOS/DeSmuME
+~~~
+
+To build the shared library (`libdesmume.dylib`) with Meson instead, install `meson`, `ninja`, `pkgconf`, `sdl2` and `glib`, then build from the repository root with Apple Clang:
 
 ~~~sh
 meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
 ninja -C build-interface
 ~~~
 
-This produces `build-interface/libdesmume.dylib`. A host application must load this library and select the software renderer. The native Cocoa Xcode project does not expose this option yet.
+A host application must load `build-interface/libdesmume.dylib` and select the software renderer.
 
 ### Windows (Visual Studio 2019 / 2022)
 

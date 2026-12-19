@@ -6,7 +6,7 @@ Windows display scaling, rotation, touch mapping, OpenGL overlay and AVI recordi
 
 ## Try texture packs
 
-[Build the renderer and load your own pack](TEXTURE_PACKS.md). The portable loader uses DeSmuME's bundled `libretro-common` PNG/SHA-256 helpers and `zlib` (no `libpng` or `GLib` required). Meson builds enable it with `-Dtexture-packs=true` (off by default); Windows Visual Studio 2019/2022 builds enable `NDS_TEXTURE_PACKS` by default via `desmume.props`. The native Cocoa Xcode project does not enable it yet.
+[Build the renderer and load your own pack](TEXTURE_PACKS.md). The portable loader uses DeSmuME's bundled `libretro-common` PNG/SHA-256 helpers and `zlib` (no `libpng` or `GLib` required). Meson builds enable it with `-Dtexture-packs=true` (off by default); Windows Visual Studio 2019/2022 builds enable `NDS_TEXTURE_PACKS` by default via `desmume.props`; macOS Cocoa builds (`DeSmuME (Latest).xcodeproj` / `DeSmuME.app`) also enable `NDS_TEXTURE_PACKS` by default.
 
 1. Set `NDS_TEXTURE_DUMP` to an empty local directory and play the scene you want to inspect.
 2. Create your own higher-resolution images and keep each original filename.
