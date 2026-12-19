@@ -1103,8 +1103,13 @@ error:
       if (rpng->process->inflate_buf)
          free(rpng->process->inflate_buf);
       if (rpng->process->stream)
-         rpng->process->stream_backend->stream_free(rpng->process->stream);
+      {
+         if (rpng->process->stream_backend)
+            rpng->process->stream_backend->stream_free(rpng->process->stream);
+         free(rpng->process->stream);
+      }
       free(rpng->process);
+      rpng->process = NULL;
    }
    return IMAGE_PROCESS_ERROR;
 }
