@@ -4,7 +4,7 @@ This fork of [mkdasher’s WiDeScreen Edition](https://github.com/mkdasher/desmu
 
 ## Try texture packs
 
-[Build the renderer and load your own pack](TEXTURE_PACKS.md). The Meson option `-Dtexture-packs=true` enables the feature for the POSIX and interface projects. It is off by default. Windows and Cocoa project files do not enable it.
+[Build the renderer and load your own pack](TEXTURE_PACKS.md). The portable loader uses DeSmuME's bundled `libretro-common` PNG/SHA-256 helpers and `zlib` (no `libpng` or `GLib` required). Meson builds enable it with `-Dtexture-packs=true` (off by default); Windows Visual Studio 2019/2022 builds enable `NDS_TEXTURE_PACKS` by default via `desmume.props`. The native Cocoa Xcode project does not enable it yet.
 
 1. Set `NDS_TEXTURE_DUMP` to an empty local directory and play the scene you want to inspect.
 2. Create your own higher-resolution images and keep each original filename.
