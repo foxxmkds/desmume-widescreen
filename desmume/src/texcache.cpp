@@ -1165,7 +1165,8 @@ void NDSTextureUnpack4x4(const size_t srcSize, const u32 *__restrict srcData, co
 	
 	for (size_t y = 0, d = 0; y < yTmpSize; y++)
 	{
-		u32 tmpPos[4]={(y<<2)*sizeX,((y<<2)+1)*sizeX,
+		// 2026-12-19. Keep row offsets in size_t, as in upstream DeSmuME.
+		size_t tmpPos[4]={(y<<2)*sizeX,((y<<2)+1)*sizeX,
 			((y<<2)+2)*sizeX,((y<<2)+3)*sizeX};
 		for (size_t x = 0; x < xTmpSize; x++, d++)
 		{

@@ -181,7 +181,8 @@ if dep_gl.found()
   ]
 endif
 
-if dep_openal.found()
+# The macOS OpenAL framework may be detected even when the option is off.
+if get_option('openal') and dep_openal.found()
   dependencies += dep_openal
   libdesmume_src += [
     'shared/mic_openal.cpp',
