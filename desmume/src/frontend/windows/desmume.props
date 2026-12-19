@@ -89,7 +89,7 @@
 	<ItemDefinitionGroup>
 
 		<PreBuildEvent>
-			<Command>"%windir%\Sysnative\cscript" /nologo /E:JScript "defaultconfig\make_scmrev.h.js"</Command>
+			<Command>if exist "%windir%\Sysnative\cscript.exe" ("%windir%\Sysnative\cscript.exe" /nologo /E:JScript "defaultconfig\make_scmrev.h.js") else ("%windir%\System32\cscript.exe" /nologo /E:JScript "defaultconfig\make_scmrev.h.js")</Command>
 		</PreBuildEvent>
 
 		<ClCompile>
