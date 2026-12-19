@@ -1,4 +1,6 @@
-# DeSmuME WiDeScreen 1.1.0
+# DeSmuME WiDeScreen · upstream integration
+
+**Experimental branch.** This integrates [TASEmulators/desmume at b549f71b](https://github.com/TASEmulators/desmume/commit/b549f71b83287f265b6d74b9e77ef5d98a617190) with the [1.1.0 release](https://github.com/foxxmkds/desmume-widescreen/tree/1.1.0). The core here is 0.9.14. Windows display, rotation, touch mapping, OpenGL overlay and AVI recording still need testing on Windows.
 
 This fork of [mkdasher’s WiDeScreen Edition](https://github.com/mkdasher/desmume-widescreen/tree/1.0.0) adds optional PNG texture packs to DeSmuME’s software 3D renderer. It keeps mkdasher’s widescreen and Lua recording changes.
 

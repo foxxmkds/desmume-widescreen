@@ -231,7 +231,7 @@
         </item>
       </section>
     </submenu>
-    <submenu>
+    <submenu id="popup">
       <attribute name='label' translatable='yes'>_View</attribute>
       <section id='view'>
         <submenu>
@@ -254,6 +254,18 @@
               <attribute name='action'>app.orient</attribute>
               <attribute name='target'>single</attribute>
               <attribute name='accel'>&lt;Control&gt;0</attribute>
+            </item>
+			<item>
+              <attribute name='label' translatable='yes'>Hybrid (_equal height)</attribute>
+              <attribute name='action'>app.orient</attribute>
+              <attribute name='target'>hybrid_equal</attribute>
+              <attribute name='accel'>&lt;Control&gt;3</attribute>
+            </item>
+			<item>
+              <attribute name='label' translatable='yes'>Hybrid (e_mphasize vertical)</attribute>
+              <attribute name='action'>app.orient</attribute>
+              <attribute name='target'>hybrid_vertical</attribute>
+              <attribute name='accel'>&lt;Control&gt;4</attribute>
             </item>
           </section>
           <section>
@@ -323,9 +335,19 @@
               <attribute name='target'>3</attribute>
             </item>
             <item>
+              <attribute name='label' translatable='yes'>3.5×</attribute>
+              <attribute name='action'>app.winsize</attribute>
+              <attribute name='target'>3.5</attribute>
+            </item>
+            <item>
               <attribute name='label' translatable='yes'>_4×</attribute>
               <attribute name='action'>app.winsize</attribute>
               <attribute name='target'>4</attribute>
+            </item>
+            <item>
+              <attribute name='label' translatable='yes'>4.5×</attribute>
+              <attribute name='action'>app.winsize</attribute>
+              <attribute name='target'>4.5</attribute>
             </item>
             <item>
               <attribute name='label' translatable='yes'>_5×</attribute>
@@ -833,6 +855,10 @@
       <item>
         <attribute name='label' translatable='yes'>_Editor mode</attribute>
         <attribute name='action'>app.hud_editor</attribute>
+      </item>
+      <item>
+        <attribute name='label' translatable='yes'>Reset layout</attribute>
+        <attribute name='action'>app.hud_reset_layout</attribute>
       </item>
     </section>
   </menu>

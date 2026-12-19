@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017 DeSmuME team
+	Copyright (C) 2017-2022 DeSmuME team
  
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -331,6 +331,7 @@ typedef std::vector<ClientInputDeviceProperties> ClientInputDevicePropertiesList
 class ClientInputDevicePropertiesEncoder
 {
 public:
+	virtual ~ClientInputDevicePropertiesEncoder() {}
 	virtual ClientInputDeviceProperties EncodeKeyboardInput(const int32_t keyCode, bool keyPressed);
 	virtual ClientInputDeviceProperties EncodeMouseInput(const int32_t buttonNumber, float touchLocX, float touchLocY, bool buttonPressed);
 };
@@ -378,7 +379,8 @@ protected:
 	int16_t _paddleValueApplied;
 	int16_t _paddleAdjustApplied;
 	
-	float _avgMicLevel;
+	float _avgMicLevelPending;
+	float _avgMicLevelApplied;
 	float _avgMicLevelTotal;
 	float _avgMicLevelsRead;
 	bool _isHardwareMicMuted;
@@ -388,7 +390,7 @@ protected:
 	
 public:
 	ClientInputHandler();
-	~ClientInputHandler();
+	virtual ~ClientInputHandler();
 	
 	ClientExecutionControl* GetClientExecutionController();
 	void SetClientExecutionController(ClientExecutionControl *execControl);
@@ -407,6 +409,7 @@ public:
 	float GetAverageMicLevel();	
 	void AddSampleToAverageMicLevel(uint8_t sampleValue);
 	void ClearAverageMicLevel();
+	void ApplyAverageMicLevel();
 	
 	bool IsMicrophoneIdle();
 	bool IsMicrophoneClipping();
@@ -435,6 +438,9 @@ public:
 	
 	void ProcessInputs();
 	void ApplyInputs();
+	
+	virtual void SetHardwareMicAuthorized(bool isAuthorized);
+	virtual bool IsHardwareMicAuthorized();
 	
 	virtual bool IsHardwareMicAvailable();
 	virtual void ResetHardwareMic();

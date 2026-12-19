@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
  
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -24,9 +24,11 @@
 #include "../../NDSSystem.h"
 #include "../../gdbstub.h"
 #include "../../rtc.h"
+#include "../../wifi.h"
 
 #include "ClientAVCaptureObject.h"
 #include "ClientExecutionControl.h"
+#include "cocoa_globals.h"
 
 // Need to include assert.h this way so that GDB stub will work
 // with an optimized build.
@@ -46,12 +48,18 @@
 ClientExecutionControl::ClientExecutionControl()
 {
 	_inputHandler = NULL;
+	_graphicsControl = NULL;
+	_cheatManager = NULL;
 	
 	_newSettingsPendingOnReset = true;
 	_newSettingsPendingOnExecutionLoopStart = true;
 	_newSettingsPendingOnNDSExec = true;
 	
 	_needResetFramesToSkip = false;
+	_needPerformSlot1Eject = false;
+	_needChangeRomSaveTypeForce = false;
+	
+	_isSlot1Ejected = true;
 	
 	_frameTime = 0.0;
 	_framesToSkip = 0;
@@ -81,6 +89,7 @@ ClientExecutionControl::ClientExecutionControl()
 	_settingsPending.filePathSlot1R4					= std::string();
 	_settingsPending.cpuEmulationEngineName				= "Interpreter";
 	_settingsPending.slot1DeviceName					= "Uninitialized";
+	_settingsPending.romSaveTypeUser                    = ROMSAVETYPE_AUTOMATIC;
 	
 	_settingsPending.enableAdvancedBusLevelTiming		= true;
 	_settingsPending.enableRigorous3DRenderingTiming	= false;
@@ -99,6 +108,7 @@ ClientExecutionControl::ClientExecutionControl()
 	_settingsPending.executionSpeed						= SPEED_SCALAR_NORMAL;
 	
 	_settingsPending.enableFrameSkip					= true;
+	_settingsPending.framesToSkipSetting				= 0; // A value of 0 is interpreted as 'automatic'.
 	_settingsPending.frameJumpRelativeTarget			= 60;
 	_settingsPending.frameJumpTarget					= 60;
 	
@@ -175,6 +185,26 @@ void ClientExecutionControl::SetClientInputHandler(ClientInputHandler *inputHand
 	this->_inputHandler = inputHandler;
 }
 
+ClientGraphicsControl* ClientExecutionControl::GetClientGraphicsControl()
+{
+	return this->_graphicsControl;
+}
+
+void ClientExecutionControl::SetClientGraphicsControl(ClientGraphicsControl *graphicsControl)
+{
+	this->_graphicsControl = graphicsControl;
+}
+
+ClientCheatManager* ClientExecutionControl::GetClientCheatManager()
+{
+	return this->_cheatManager;
+}
+
+void ClientExecutionControl::SetClientCheatManager(ClientCheatManager *cheatManager)
+{
+	this->_cheatManager = cheatManager;
+}
+
 CPUEmulationEngineID ClientExecutionControl::GetCPUEmulationEngineID()
 {
 	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
@@ -195,7 +225,7 @@ const char* ClientExecutionControl::GetCPUEmulationEngineName()
 
 void ClientExecutionControl::SetCPUEmulationEngineByID(CPUEmulationEngineID engineID)
 {
-#if !defined(__i386__) && !defined(__x86_64__)
+#ifndef HAVE_JIT
 	engineID = CPUEmulationEngineID_Interpreter;
 #endif
 	
@@ -280,6 +310,61 @@ void ClientExecutionControl::SetSlot1DeviceByType(NDS_SLOT1_TYPE type)
 		this->_settingsPending.slot1DeviceName = slot1_List[type]->info()->name();
 	}
 	
+	this->_newSettingsPendingOnReset = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
+}
+
+void ClientExecutionControl::PerformSlot1Eject()
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnNDSExec);
+	this->_needPerformSlot1Eject = true;
+	this->_newSettingsPendingOnNDSExec = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnNDSExec);
+	
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	this->_isSlot1Ejected = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
+}
+
+bool ClientExecutionControl::IsSlot1Ejected()
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	const bool isEjected = this->_isSlot1Ejected;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
+	
+	return isEjected;
+}
+
+int ClientExecutionControl::GetROMSaveTypeUser()
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnNDSExec);
+	const int romSaveTypeUser = this->_settingsPending.romSaveTypeUser;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnNDSExec);
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
+	
+	return romSaveTypeUser;
+}
+
+void ClientExecutionControl::SetROMSaveTypeUserOnReset(int romSaveTypeUser)
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	this->_settingsPending.romSaveTypeUser = romSaveTypeUser;
+	
+	this->_newSettingsPendingOnReset = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
+}
+
+void ClientExecutionControl::SetROMSaveTypeUserForce(int romSaveTypeUser)
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnNDSExec);
+	
+	this->_settingsPending.romSaveTypeUser = romSaveTypeUser;
+	this->_needChangeRomSaveTypeForce = true;
+	
+	this->_newSettingsPendingOnNDSExec = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnNDSExec);
 	this->_newSettingsPendingOnReset = true;
 	pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
 }
@@ -744,6 +829,29 @@ void ClientExecutionControl::ResetFramesToSkip()
 	pthread_mutex_unlock(&this->_mutexSettingsPendingOnNDSExec);
 }
 
+uint8_t ClientExecutionControl::GetFramesToSkipSetting()
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnExecutionLoopStart);
+	const uint8_t framesToSkipSetting = this->_settingsPending.framesToSkipSetting;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnExecutionLoopStart);
+	
+	return framesToSkipSetting;
+}
+
+uint8_t ClientExecutionControl::GetFramesToSkipSettingApplied()
+{
+	return this->_settingsApplied.framesToSkipSetting;
+}
+
+void ClientExecutionControl::SetFramesToSkipSetting(uint8_t numFrames)
+{
+	pthread_mutex_lock(&this->_mutexSettingsPendingOnExecutionLoopStart);
+	this->_settingsPending.framesToSkipSetting = numFrames;
+	
+	this->_newSettingsPendingOnExecutionLoopStart = true;
+	pthread_mutex_unlock(&this->_mutexSettingsPendingOnExecutionLoopStart);
+}
+
 uint64_t ClientExecutionControl::GetFrameJumpRelativeTarget()
 {
 	pthread_mutex_lock(&this->_mutexSettingsPendingOnExecutionLoopStart);
@@ -969,7 +1077,10 @@ void ClientExecutionControl::SetFrameJumpBehavior(FrameJumpBehavior newBehavior)
 
 void ClientExecutionControl::ApplySettingsOnReset()
 {
+	this->_needPerformSlot1Eject = false;
+	
 	pthread_mutex_lock(&this->_mutexSettingsPendingOnReset);
+	this->_isSlot1Ejected = false;
 	
 	if (this->_newSettingsPendingOnReset)
 	{
@@ -980,6 +1091,8 @@ void ClientExecutionControl::ApplySettingsOnReset()
 		this->_settingsApplied.filePathARM7BIOS				= this->_settingsPending.filePathARM7BIOS;
 		this->_settingsApplied.filePathFirmware				= this->_settingsPending.filePathFirmware;
 		this->_settingsApplied.filePathSlot1R4				= this->_settingsPending.filePathSlot1R4;
+		
+		this->_settingsApplied.romSaveTypeUser              = this->_settingsPending.romSaveTypeUser;
 		
 		this->_settingsApplied.enableExternalBIOS			= this->_settingsPending.enableExternalBIOS;
 		this->_settingsApplied.enableExternalFirmware		= this->_settingsPending.enableExternalFirmware;
@@ -1001,6 +1114,7 @@ void ClientExecutionControl::ApplySettingsOnReset()
 			this->_settingsApplied.slot1DeviceType	= this->_settingsPending.slot1DeviceType;
 		}
 		
+		this->_needChangeRomSaveTypeForce = false;
 		this->_newSettingsPendingOnReset = false;
 		pthread_mutex_unlock(&this->_mutexSettingsPendingOnReset);
 		
@@ -1012,6 +1126,8 @@ void ClientExecutionControl::ApplySettingsOnReset()
 		CommonSettings.BootFromFirmware			= this->_settingsApplied.enableFirmwareBoot;
 		CommonSettings.WifiBridgeDeviceID		= this->_settingsApplied.wifiBridgeDeviceIndex;
 		CommonSettings.fwConfig					= this->_settingsApplied.fwConfig;
+		
+		CommonSettings.manualBackupType         = this->_settingsApplied.romSaveTypeUser;
 		
 		wifiHandler->SetEmulationLevel((WifiEmulationLevel)this->_settingsApplied.wifiEmulationMode);
 		wifiHandler->SetBridgeDeviceIndex(this->_settingsApplied.wifiBridgeDeviceIndex);
@@ -1068,6 +1184,7 @@ void ClientExecutionControl::ApplySettingsOnExecutionLoopStart()
 		const double speedScalar = (this->_settingsPending.executionSpeed > SPEED_SCALAR_MIN) ? this->_settingsPending.executionSpeed : SPEED_SCALAR_MIN;
 		this->_settingsApplied.enableExecutionSpeedLimiter	= this->_settingsPending.enableExecutionSpeedLimiter;
 		this->_settingsApplied.executionSpeed				= speedScalar;
+		this->_settingsApplied.framesToSkipSetting			= this->_settingsPending.framesToSkipSetting;
 		
 		this->_settingsApplied.jumpBehavior					= this->_settingsPending.jumpBehavior;
 		this->_settingsApplied.frameJumpRelativeTarget		= this->_settingsPending.frameJumpRelativeTarget;
@@ -1128,6 +1245,8 @@ void ClientExecutionControl::ApplySettingsOnNDSExec()
 	
 	if (this->_newSettingsPendingOnNDSExec)
 	{
+		this->_settingsApplied.romSaveTypeUser                  = this->_settingsPending.romSaveTypeUser;
+		
 		this->_settingsApplied.enableAdvancedBusLevelTiming		= this->_settingsPending.enableAdvancedBusLevelTiming;
 		this->_settingsApplied.enableRigorous3DRenderingTiming	= this->_settingsPending.enableRigorous3DRenderingTiming;
 		this->_settingsApplied.enableGameSpecificHacks			= this->_settingsPending.enableGameSpecificHacks;
@@ -1143,7 +1262,11 @@ void ClientExecutionControl::ApplySettingsOnNDSExec()
 		this->_settingsApplied.avCaptureObject					= this->_settingsPending.avCaptureObject;
 		
 		const bool needResetFramesToSkip = this->_needResetFramesToSkip;
+		const bool needPerformSlot1Eject = this->_needPerformSlot1Eject;
+		const bool needChangeRomSaveType = this->_needChangeRomSaveTypeForce;
 		
+		this->_needChangeRomSaveTypeForce = false;
+		this->_needPerformSlot1Eject = false;
 		this->_needResetFramesToSkip = false;
 		this->_newSettingsPendingOnNDSExec = false;
 		pthread_mutex_unlock(&this->_mutexSettingsPendingOnNDSExec);
@@ -1160,6 +1283,21 @@ void ClientExecutionControl::ApplySettingsOnNDSExec()
 		CommonSettings.gamehacks.en				= this->_settingsApplied.enableGameSpecificHacks;
 		CommonSettings.gamehacks.apply();
 		
+		if (needChangeRomSaveType)
+		{
+			CommonSettings.manualBackupType = this->_settingsApplied.romSaveTypeUser;
+			if (CommonSettings.manualBackupType != ROMSAVETYPE_AUTOMATIC)
+			{
+				backup_forceManualBackupType();
+			}
+		}
+		
+		if (needPerformSlot1Eject)
+		{
+			NDS_TriggerCardEjectIRQ();
+			nds.cardEjected = true;
+		}
+		
 		if (needResetFramesToSkip)
 		{
 			this->_framesToSkip = 0;
@@ -1172,72 +1310,84 @@ void ClientExecutionControl::ApplySettingsOnNDSExec()
 	}
 }
 
-void ClientExecutionControl::FetchOutputPostNDSExec()
+void ClientExecutionControl::GenerateNDSFrameInfo(ClientInputHandler *inputHandler, NDSFrameInfo &outInfo)
 {
-	pthread_mutex_lock(&this->_mutexOutputPostNDSExec);
+	outInfo.frameIndex		= currFrameCounter;
+	outInfo.render3DFPS		= GPU->GetFPSRender3D();
+	outInfo.lagFrameCount	= TotalLagFrames;
 	
-	this->_ndsFrameInfo.frameIndex		= currFrameCounter;
-	this->_ndsFrameInfo.render3DFPS		= GPU->GetFPSRender3D();
-	this->_ndsFrameInfo.lagFrameCount	= TotalLagFrames;
-	
-	if ((this->_ndsFrameInfo.frameIndex & 0xF) == 0xF)
+	if ((outInfo.frameIndex & 0xF) == 0xF)
 	{
-		NDS_GetCPULoadAverage(this->_ndsFrameInfo.cpuLoadAvgARM9, this->_ndsFrameInfo.cpuLoadAvgARM7);
+		NDS_GetCPULoadAverage(outInfo.cpuLoadAvgARM9, outInfo.cpuLoadAvgARM7);
 	}
 	
 	char *tempBuffer = (char *)calloc(25, sizeof(char));
 	rtcGetTimeAsString(tempBuffer);
-	this->_ndsFrameInfo.rtcString = tempBuffer;
+	outInfo.rtcString = std::string(tempBuffer);
 	free(tempBuffer);
 	
-	this->_ndsFrameInfo.inputStatesApplied.value              = INPUT_STATES_CLEAR_VALUE;
+	ClientExecutionControl::UpdateNDSFrameInfoInput(inputHandler, outInfo);
+}
+
+void ClientExecutionControl::UpdateNDSFrameInfoInput(ClientInputHandler *inputHandler, NDSFrameInfo &outInfo)
+{
+	outInfo.inputStatesApplied.value              = INPUT_STATES_CLEAR_VALUE;
 	
-	if (this->_inputHandler != NULL)
+	if (inputHandler == NULL)
 	{
-		const ClientInput *appliedInput = this->_inputHandler->GetClientInputsApplied();
-		
-		this->_ndsFrameInfo.inputStatesApplied.A                  = (appliedInput[NDSInputID_A].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.B                  = (appliedInput[NDSInputID_B].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Select             = (appliedInput[NDSInputID_Select].isPressed)            ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Start              = (appliedInput[NDSInputID_Start].isPressed)             ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Right              = (appliedInput[NDSInputID_Right].isPressed)             ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Left               = (appliedInput[NDSInputID_Left].isPressed)              ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Up                 = (appliedInput[NDSInputID_Up].isPressed)                ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Down               = (appliedInput[NDSInputID_Down].isPressed)              ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.R                  = (appliedInput[NDSInputID_R].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.L                  = (appliedInput[NDSInputID_L].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.X                  = (appliedInput[NDSInputID_X].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Y                  = (appliedInput[NDSInputID_Y].isPressed)                 ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Debug              = (appliedInput[NDSInputID_Debug].isPressed)             ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Touch              = (appliedInput[NDSInputID_Touch].isPressed)             ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Lid                = (appliedInput[NDSInputID_Lid].isPressed)               ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoC             = (appliedInput[NDSInputID_Piano_C].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoCSharp        = (appliedInput[NDSInputID_Piano_CSharp].isPressed)      ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoD             = (appliedInput[NDSInputID_Piano_D].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoDSharp        = (appliedInput[NDSInputID_Piano_DSharp].isPressed)      ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoE             = (appliedInput[NDSInputID_Piano_E].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoF             = (appliedInput[NDSInputID_Piano_F].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoFSharp        = (appliedInput[NDSInputID_Piano_FSharp].isPressed)      ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoG             = (appliedInput[NDSInputID_Piano_G].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoGSharp        = (appliedInput[NDSInputID_Piano_GSharp].isPressed)      ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoA             = (appliedInput[NDSInputID_Piano_A].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoASharp        = (appliedInput[NDSInputID_Piano_ASharp].isPressed)      ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoB             = (appliedInput[NDSInputID_Piano_B].isPressed)           ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.PianoHighC         = (appliedInput[NDSInputID_Piano_HighC].isPressed)       ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.GuitarGripBlue     = (appliedInput[NDSInputID_GuitarGrip_Blue].isPressed)   ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.GuitarGripYellow   = (appliedInput[NDSInputID_GuitarGrip_Yellow].isPressed) ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.GuitarGripRed      = (appliedInput[NDSInputID_GuitarGrip_Red].isPressed)    ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.GuitarGripGreen    = (appliedInput[NDSInputID_GuitarGrip_Green].isPressed)  ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Paddle             = (appliedInput[NDSInputID_Paddle].isPressed)            ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Microphone         = (appliedInput[NDSInputID_Microphone].isPressed)        ? 0 : 1;
-		this->_ndsFrameInfo.inputStatesApplied.Reset              = (appliedInput[NDSInputID_Reset].isPressed)             ? 0 : 1;
-		this->_ndsFrameInfo.touchLocXApplied                      = this->_inputHandler->GetTouchLocXApplied();
-		this->_ndsFrameInfo.touchLocYApplied                      = this->_inputHandler->GetTouchLocYApplied();
-		this->_ndsFrameInfo.touchPressureApplied                  = this->_inputHandler->GetTouchPressureApplied();
-		this->_ndsFrameInfo.paddleValueApplied                    = this->_inputHandler->GetPaddleValueApplied();
-		this->_ndsFrameInfo.paddleAdjustApplied                   = this->_inputHandler->GetPaddleAdjustApplied();
+		// If the passed in input handler is NULL then this method has
+		// the effect of clearing the input states of the NDS frame info.
+		return;
 	}
 	
+	const ClientInput *appliedInput = inputHandler->GetClientInputsApplied();
+	
+	outInfo.inputStatesApplied.A                  = (appliedInput[NDSInputID_A].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.B                  = (appliedInput[NDSInputID_B].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.Select             = (appliedInput[NDSInputID_Select].isPressed)            ? 0 : 1;
+	outInfo.inputStatesApplied.Start              = (appliedInput[NDSInputID_Start].isPressed)             ? 0 : 1;
+	outInfo.inputStatesApplied.Right              = (appliedInput[NDSInputID_Right].isPressed)             ? 0 : 1;
+	outInfo.inputStatesApplied.Left               = (appliedInput[NDSInputID_Left].isPressed)              ? 0 : 1;
+	outInfo.inputStatesApplied.Up                 = (appliedInput[NDSInputID_Up].isPressed)                ? 0 : 1;
+	outInfo.inputStatesApplied.Down               = (appliedInput[NDSInputID_Down].isPressed)              ? 0 : 1;
+	outInfo.inputStatesApplied.R                  = (appliedInput[NDSInputID_R].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.L                  = (appliedInput[NDSInputID_L].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.X                  = (appliedInput[NDSInputID_X].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.Y                  = (appliedInput[NDSInputID_Y].isPressed)                 ? 0 : 1;
+	outInfo.inputStatesApplied.Debug              = (appliedInput[NDSInputID_Debug].isPressed)             ? 0 : 1;
+	outInfo.inputStatesApplied.Touch              = (appliedInput[NDSInputID_Touch].isPressed)             ? 0 : 1;
+	outInfo.inputStatesApplied.Lid                = (appliedInput[NDSInputID_Lid].isPressed)               ? 0 : 1;
+	outInfo.inputStatesApplied.PianoC             = (appliedInput[NDSInputID_Piano_C].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoCSharp        = (appliedInput[NDSInputID_Piano_CSharp].isPressed)      ? 0 : 1;
+	outInfo.inputStatesApplied.PianoD             = (appliedInput[NDSInputID_Piano_D].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoDSharp        = (appliedInput[NDSInputID_Piano_DSharp].isPressed)      ? 0 : 1;
+	outInfo.inputStatesApplied.PianoE             = (appliedInput[NDSInputID_Piano_E].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoF             = (appliedInput[NDSInputID_Piano_F].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoFSharp        = (appliedInput[NDSInputID_Piano_FSharp].isPressed)      ? 0 : 1;
+	outInfo.inputStatesApplied.PianoG             = (appliedInput[NDSInputID_Piano_G].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoGSharp        = (appliedInput[NDSInputID_Piano_GSharp].isPressed)      ? 0 : 1;
+	outInfo.inputStatesApplied.PianoA             = (appliedInput[NDSInputID_Piano_A].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoASharp        = (appliedInput[NDSInputID_Piano_ASharp].isPressed)      ? 0 : 1;
+	outInfo.inputStatesApplied.PianoB             = (appliedInput[NDSInputID_Piano_B].isPressed)           ? 0 : 1;
+	outInfo.inputStatesApplied.PianoHighC         = (appliedInput[NDSInputID_Piano_HighC].isPressed)       ? 0 : 1;
+	outInfo.inputStatesApplied.GuitarGripBlue     = (appliedInput[NDSInputID_GuitarGrip_Blue].isPressed)   ? 0 : 1;
+	outInfo.inputStatesApplied.GuitarGripYellow   = (appliedInput[NDSInputID_GuitarGrip_Yellow].isPressed) ? 0 : 1;
+	outInfo.inputStatesApplied.GuitarGripRed      = (appliedInput[NDSInputID_GuitarGrip_Red].isPressed)    ? 0 : 1;
+	outInfo.inputStatesApplied.GuitarGripGreen    = (appliedInput[NDSInputID_GuitarGrip_Green].isPressed)  ? 0 : 1;
+	outInfo.inputStatesApplied.Paddle             = (appliedInput[NDSInputID_Paddle].isPressed)            ? 0 : 1;
+	outInfo.inputStatesApplied.Microphone         = (appliedInput[NDSInputID_Microphone].isPressed)        ? 0 : 1;
+	outInfo.inputStatesApplied.Reset              = (appliedInput[NDSInputID_Reset].isPressed)             ? 0 : 1;
+	outInfo.touchLocXApplied                      = inputHandler->GetTouchLocXApplied();
+	outInfo.touchLocYApplied                      = inputHandler->GetTouchLocYApplied();
+	outInfo.touchPressureApplied                  = inputHandler->GetTouchPressureApplied();
+	outInfo.paddleValueApplied                    = inputHandler->GetPaddleValueApplied();
+	outInfo.paddleAdjustApplied                   = inputHandler->GetPaddleAdjustApplied();
+}
+
+void ClientExecutionControl::FetchOutputPostNDSExec()
+{
+	pthread_mutex_lock(&this->_mutexOutputPostNDSExec);
+	ClientExecutionControl::GenerateNDSFrameInfo(this->_inputHandler, this->_ndsFrameInfo);
 	pthread_mutex_unlock(&this->_mutexOutputPostNDSExec);
 }
 

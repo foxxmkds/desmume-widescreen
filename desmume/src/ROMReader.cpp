@@ -79,7 +79,7 @@ struct STDROMReaderData
 
 void* STDROMReaderInit(const char* filename)
 {
-#ifndef _MSC_VER
+#if !defined(_MSC_VER) && !defined(__MINGW32__)
 	struct stat sb;
 	if (stat(filename, &sb) == -1)
 		return 0;
@@ -348,7 +348,7 @@ int MemROMReaderWrite(void * file, void * buffer, u32 size)
 	if(remain<todo)
 		todo = remain;
 
-	if(todo==1) *(u8*)buffer = ((u8*)mem.buf)[mem.pos];
+	if (todo == 1) ((u8*)mem.buf)[mem.pos] = *(u8*)buffer;
 	else memcpy((u8*)mem.buf + mem.pos,buffer, todo);
 	mem.pos += todo;
 	return todo;

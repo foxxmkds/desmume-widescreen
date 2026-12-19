@@ -1,5 +1,5 @@
 /*
-	Copyright 2008-2019 DeSmuME team
+	Copyright 2008-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -88,7 +88,7 @@ void MovieData::insertEmpty(int at, int frames)
 {
 	if(at == -1) 
 	{
-		int currcount = records.size();
+		int currcount = (int)records.size();
 		records.resize(records.size()+frames);
 		clearRecordRange(currcount,frames);
 	}
@@ -181,7 +181,7 @@ void MovieRecord::dump(EMUFILE &fp)
 	//dump the misc commands
 	//*os << '|' << setw(1) << (int)commands;
 	fp.fputc('|');
-	putdec<uint8,1,true>(fp,commands);
+	putdec<u8,1,true>(fp,commands);
 
 	fp.fputc('|');
 	dumpPad(fp, pad);
@@ -258,7 +258,7 @@ MovieData::MovieData(bool fromCurrentSettings)
 	for(int i=0;i<256;i++)
 	{
 		char tmp[256];
-		sprintf(tmp,"micsample%d",i);
+		snprintf(tmp, sizeof(tmp), "micsample%d", i);
 		installValueMap[tmp] = &MovieData::installMicSample;
 	}
 
@@ -297,14 +297,7 @@ void MovieData::truncateAt(int frame)
 
 void MovieData::installRomChecksum(std::string& key, std::string& val)
 {
-	// TODO: The current implementation of reading the checksum doesn't work correctly, and can
-	// cause crashes when the MovieData object is deallocated. (This is caused by StringToBytes()
-	// overrunning romChecksum into romSerial, making romSerial undefined.) Set romChecksum to
-	// some dummy value for now to prevent crashing. This is okay, since romChecksum isn't actually
-	// used in practice at this time. - rogerman, 2012/08/24
-	//StringToBytes(val,&romChecksum,MD5DATA::size);
-
-	romChecksum = 0;
+	romChecksum = HexStringUTF8ToU32(val);
 }
 void MovieData::installRtcStart(std::string& key, std::string& val)
 {
@@ -335,7 +328,7 @@ void MovieData::installSram(std::string& key, std::string& val) { BinaryDataFrom
 void MovieData::installMicSample(std::string& key, std::string& val)
 {
 	//which sample?
-	int which = atoi(key.c_str()+strlen("micsample"));
+	size_t which = atoi(key.c_str()+strlen("micsample"));
 
 	//make sure we have this many
 	if(micSamples.size()<which+1)
@@ -360,7 +353,7 @@ int MovieData::dump(EMUFILE &fp, bool binary)
 	fp.fprintf("rerecordCount %d\n", rerecordCount);
 
 	fp.fprintf("romFilename %s\n", romFilename.c_str());
-	fp.fprintf("romChecksum %s\n", u32ToHexString(gameInfo.crc).c_str());
+	fp.fprintf("romChecksum %s\n", U32ToHexStringUTF8(gameInfo.crc).c_str());
 	fp.fprintf("romSerial %s\n", romSerial.c_str());
 	fp.fprintf("guid %s\n", guid.toString().c_str());
 	fp.fprintf("useExtBios %d\n", CommonSettings.UseExtBIOS?1:0); // TODO: include bios file data, not just a flag saying something was used
@@ -403,16 +396,16 @@ int MovieData::dump(EMUFILE &fp, bool binary)
 
 	fp.fprintf("savestate %d\n", savestate?1:0);
 	if (sram.size() != 0)
-		fp.fprintf("sram %s\n", BytesToString(&sram[0],sram.size()).c_str());
+		fp.fprintf( "sram %s\n", BytesToString(&sram[0], (int)sram.size()).c_str() );
 
-	for(int i=0;i<256;i++)
+	for (size_t i = 0; i < 256; i++)
 	{
 		//TODO - how do these get put in here
 		if(micSamples.size() > i)
 		{
 			char tmp[32];
-			sprintf(tmp,"micsample%d",i);
-			fp.fprintf("%s %s\n",tmp, BytesToString(&micSamples[i][0],micSamples[i].size()).c_str());
+			snprintf(tmp, sizeof(tmp), "micsample%d", (int)i);
+			fp.fprintf( "%s %s\n", tmp, BytesToString(&micSamples[i][0], (int)micSamples[i].size()).c_str() );
 		}
 	}
 
@@ -527,7 +520,7 @@ bool LoadFM2(MovieData &movieData, EMUFILE &fp, int size, bool stopAfterHeader)
 			}
 			else
 			{
-				int currcount = movieData.records.size();
+				size_t currcount = movieData.records.size();
 				movieData.records.resize(currcount + 1);
 				movieData.records[currcount].parse(fp);
 			}
@@ -944,7 +937,7 @@ void FCEUI_SaveMovie(const char *fname, std::wstring author, START_FROM startFro
 //		 osd->addFixed(180, 176, "%s", "Recording");
 	 }
 
-	 /*extern uint8 joy[4];
+	 /*extern u8 joy[4];
 	 memcpy(&cur_input_display,joy,4);*/
  }
 
@@ -1310,16 +1303,17 @@ void FCEUI_MakeBackupMovie(bool dispMessage)
 	string backupFn;					//Target backup filename
 	string tempFn;						//temp used in back filename creation
 	stringstream stream;
-	int x;								//Temp variable for string manip
+	size_t x;							//Temp variable for string manip
 	bool exist = false;					//Used to test if filename exists
 	bool overflow = false;				//Used for special situation when backup numbering exceeds limit
 
 	currentFn = curMovieFilename;		//Get current moviefilename
 	backupFn = curMovieFilename;		//Make backup filename the same as current moviefilename
-	x = backupFn.find_last_of(".");		 //Find file extension
+	x = backupFn.find_last_of(".");		//Find file extension
 	backupFn = backupFn.substr(0,x);	//Remove extension
 	tempFn = backupFn;					//Store the filename at this point
-	for (unsigned int backNum=0;backNum<999;backNum++) //999 = arbituary limit to backup files
+	
+	for (size_t backNum = 0; backNum < 999; backNum++) //999 = arbituary limit to backup files
 	{
 		stream.str("");					 //Clear stream
 		if (backNum > 99)
@@ -1429,11 +1423,11 @@ void DesmumeInputToReplayRec(const UserInput &inInput, MovieRecord &outRecord)
 	                ((inInput.buttons.E) ? (1 <<  1) : 0);
 	
 	if (inInput.buttons.F)
-		outRecord.commands = MOVIECMD_LID;
+		outRecord.commands |= MOVIECMD_LID;
 	
 	if (movie_reset_command)
 	{
-		outRecord.commands = MOVIECMD_RESET;
+		outRecord.commands |= MOVIECMD_RESET;
 		movie_reset_command = false;
 	}
 	
@@ -1443,5 +1437,5 @@ void DesmumeInputToReplayRec(const UserInput &inInput, MovieRecord &outRecord)
 	outRecord.touch.micsample = MicSampleSelection;
 	
 	if (inInput.mic.micButtonPressed != 0)
-		outRecord.commands = MOVIECMD_MIC;
+		outRecord.commands |= MOVIECMD_MIC;
 }

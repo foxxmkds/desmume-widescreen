@@ -1,18 +1,22 @@
                         DeSmuME
 
-DeSmuME is written in C++ using the GTK+ and SDL libraries.
+DeSmuME is written in C++ using the GTK+ and SDL2 libraries.
 
 * https://gtk.org/
 * https://libsdl.org/
 
-It uses the Meson build system.
+It uses the Meson build system to build the GTK+3 and SDL2 port:
 
 * https://mesonbuild.com/
 
-DeSmuME provides another interface based on libglade, to use
-, you'll need glade:
+... and the autotools build system for the GTK+2 and SDL2 port.
 
-* http://glade.gnome.org/
+to build GTK+2 or SDL2 frontend with autotools, cd to src/frontend/posix, then
+
+autoreconf -i (or alternatively: ./autogen.sh)
+./configure
+make -jN (where N is the number of CPU cores to use).
+
 
 To build, first cd to src/frontend/posix and run
 `meson build --buildtype=release`
@@ -22,11 +26,6 @@ Then build the program by running `ninja -C build`
 It will generate three programs:
 1) "desmume" in the "build/gtk" directory;
 2) "desmume-cli" in the "build/cli" directory.
-
-If glade is installed on your system, you'll get a third
-binary:
-
-3) "desmume-glade" in the "build/gtk-glade" directory.
 
 You can even type "ninja -C build install" to install those programs on
 your system (in /usr/local/ by default); then uninstalling is

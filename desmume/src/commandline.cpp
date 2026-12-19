@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2009-2017 DeSmuME team
+	Copyright (C) 2009-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -36,59 +36,6 @@
 int _scanline_filter_a = 0, _scanline_filter_b = 2, _scanline_filter_c = 2, _scanline_filter_d = 4;
 int _commandline_linux_nojoy = 0;
 
-CommandLine::CommandLine()
-: is_cflash_configured(false)
-, _load_to_memory(-1)
-, _play_movie_file(0)
-, _record_movie_file(0)
-, _cflash_image(0)
-, _cflash_path(0)
-, _gbaslot_rom(0)
-, _bios_arm9(NULL)
-, _bios_arm7(NULL)
-, _bios_swi(0)
-, _fw_path(NULL)
-, _fw_boot(0)
-, _spu_sync_mode(-1)
-, _spu_sync_method(-1)
-, _spu_advanced(0)
-, _num_cores(-1)
-, _rigorous_timing(0)
-, _advanced_timing(-1)
-, _gamehacks(-1)
-, _texture_deposterize(-1)
-, _texture_smooth(-1)
-, _slot1(NULL)
-, _slot1_fat_dir(NULL)
-, _slot1_fat_dir_type(false)
-, _slot1_no8000prot(0)
-#ifdef HAVE_JIT
-, _cpu_mode(-1)
-, _jit_size(-1)
-#endif
-, _console_type(NULL)
-, _advanscene_import(NULL)
-, load_slot(-1)
-, arm9_gdb_port(0)
-, arm7_gdb_port(0)
-, start_paused(FALSE)
-, autodetect_method(-1)
-, render3d(COMMANDLINE_RENDER3D_DEFAULT)
-, texture_upscale(-1)
-, gpu_resolution_multiplier(-1)
-, language(1) //english by default
-, disable_sound(0)
-, disable_limiter(0)
-, windowed_fullscreen(0)
-, _rtc_day(-1)
-, _rtc_hour(-1)
-{
-}
-
-CommandLine::~CommandLine()
-{
-}
-
 static char mytoupper(char c) { return ::toupper(c); }
 
 static std::string strtoupper(const std::string& str)
@@ -122,12 +69,15 @@ static const char* help_string = \
 " --windowed-fullscreen" ENDL
 "                            Launches in windowed fullscreen (same as alt+enter)" ENDL
 #else
+" --scale N                  scale factor for window; default 1.0" ENDL
+" --horizontal               display touch screen to the right; default OFF" ENDL
 " --nojoy                    Disables joystick support" ENDL
 #endif
 " --disable-sound            Disables the sound output" ENDL
 " --disable-limiter          Disables the 60fps limiter" ENDL
 " --rtc-day D                Override RTC day, 0=Sunday, 6=Saturday" ENDL
 " --rtc-hour H               Override RTC hour, 0=midnight, 23=an hour before" ENDL
+" --frameskip N              Set frameskip to N; default 0" ENDL
 ENDL
 "Arguments affecting overall emulation parameters (`sync settings`): " ENDL
 #ifdef HAVE_JIT
@@ -195,6 +145,8 @@ ENDL
 #define OPT_3D_RENDER 3
 #define OPT_3D_TEXTURE_UPSCALE 81
 #define OPT_GPU_RESOLUTION_MULTIPLIER 82
+#define OPT_FRAMESKIP 83
+#define OPT_SCALE 84
 #define OPT_JIT_SIZE 100
 
 #define OPT_CONSOLE_TYPE 200
@@ -228,6 +180,71 @@ ENDL
 
 #define OPT_ADVANSCENE 900
 
+
+CommandLine::CommandLine()
+{
+	// private
+	_play_movie_file         = NULL;
+	_record_movie_file       = NULL;
+	_cflash_image            = NULL;
+	_cflash_path             = NULL;
+	_gbaslot_rom             = NULL;
+	_bios_arm9               = NULL;
+	_bios_arm7               = NULL;
+	_fw_path                 = NULL;
+	_fw_boot                  = 0;
+	_load_to_memory           = -1;
+	_bios_swi                 = 0;
+	_spu_advanced             = 0;
+	_num_cores                = -1;
+	_rigorous_timing          = 0;
+	_advanced_timing          = -1;
+	_gamehacks                = -1;
+	_texture_deposterize      = -1;
+	_texture_smooth           = -1;
+#ifdef HAVE_JIT
+	_cpu_mode                 = -1;
+	_jit_size                 = -1;
+#endif
+	_slot1                   = NULL;
+	_slot1_fat_dir           = NULL;
+	_console_type            = NULL;
+	_advanscene_import       = NULL;
+	_rtc_day                  = -1;
+	_rtc_hour                 = -1;
+	
+	// public
+	load_slot                 = -1;
+	autodetect_method         = -1;
+	render3d                  = COMMANDLINE_RENDER3D_DEFAULT;
+	texture_upscale           = -1;
+	gpu_resolution_multiplier = -1;
+	language                  = 1; //english by default
+	scale                     = 1.0;
+	nds_file                  = "";
+	play_movie_file           = "";
+	record_movie_file         = "";
+	arm9_gdb_port             = 0;
+	arm7_gdb_port             = 0;
+	start_paused              = 0;
+	cflash_image              = "";
+	cflash_path               = "";
+	gbaslot_rom               = "";
+	slot1                     = "";
+	console_type              = "";
+	slot1_fat_dir             = "";
+	_slot1_fat_dir_type       = false;
+	_slot1_no8000prot         = 0;
+	disable_sound             = 0;
+	disable_limiter           = 0;
+	windowed_fullscreen       = 0;
+	frameskip                 = 0;
+	horizontal                = 0;
+	is_cflash_configured      = false;
+	_spu_sync_mode            = -1;
+	_spu_sync_method          = -1;
+}
+
 bool CommandLine::parse(int argc,char **argv)
 {
 	//closest thing to a portable main() we have, I guess.
@@ -258,7 +275,10 @@ bool CommandLine::parse(int argc,char **argv)
 				{ "windowed-fullscreen", no_argument, &windowed_fullscreen, 1 },
 			#else
 				{ "nojoy", no_argument, &_commandline_linux_nojoy, 1},
+				{ "horizontal", no_argument, &horizontal, 1},
+				{ "scale", required_argument, NULL, OPT_SCALE},
 			#endif
+			{ "frameskip", required_argument, NULL, OPT_FRAMESKIP},
 			{ "disable-sound", no_argument, &disable_sound, 1},
 			{ "disable-limiter", no_argument, &disable_limiter, 1},
 			{ "rtc-day", required_argument, NULL, OPT_RTC_DAY},
@@ -335,6 +355,8 @@ bool CommandLine::parse(int argc,char **argv)
 		case OPT_3D_RENDER: _render3d = optarg; break;
 		case OPT_3D_TEXTURE_UPSCALE: texture_upscale = atoi(optarg); break;
 		case OPT_GPU_RESOLUTION_MULTIPLIER: gpu_resolution_multiplier = atoi(optarg); break;
+		case OPT_SCALE: scale = atof(optarg); break;
+		case OPT_FRAMESKIP: frameskip = atoi(optarg); break;
 
 		//RTC settings
 		case OPT_RTC_DAY: _rtc_day = atoi(optarg); break;
@@ -384,7 +406,7 @@ bool CommandLine::parse(int argc,char **argv)
 
 	if(opt_help)
 	{
-		printf(help_string);
+		printf("%s",help_string);
 		exit(1);
 	}
 
@@ -558,7 +580,7 @@ bool CommandLine::validate()
 
 void CommandLine::errorHelp(const char* binName)
 {
-	printerror(help_string);
+	printerror("%s",help_string);
 }
 
 void CommandLine::process_movieCommands()
@@ -599,23 +621,23 @@ void CommandLine::process_addonCommands()
 		slot1_Change(NDS_SLOT1_R4);
 	else if(slot1 == "RETAILNAND")
 		slot1_Change(NDS_SLOT1_RETAIL_NAND);
-		else if(slot1 == "RETAILMCROM")
-			slot1_Change(NDS_SLOT1_RETAIL_MCROM);
-			else if(slot1 == "RETAILDEBUG")
-				slot1_Change(NDS_SLOT1_RETAIL_DEBUG);
+	else if(slot1 == "RETAILMCROM")
+		slot1_Change(NDS_SLOT1_RETAIL_MCROM);
+	else if(slot1 == "RETAILDEBUG")
+		slot1_Change(NDS_SLOT1_RETAIL_DEBUG);
 
-        if (_rtc_day != -1 || _rtc_hour != -1) {
-                DateTime now = DateTime::get_Now();
-                int cur_day = now.get_DayOfWeek();
-                int cur_hour = now.get_Hour();
-                int cur_total = cur_day * 24 + cur_hour;
-                int day = (_rtc_day != -1 ? _rtc_day : cur_day);
-                int hour = (_rtc_hour != -1 ? _rtc_hour : cur_hour);
-                int total = day * 24 + hour;
-                int diff = total - cur_total;
-                if (diff < 0)
-                        diff += 24 * 7;
-                rtcHourOverride = diff;
-        }
+    if (_rtc_day != -1 || _rtc_hour != -1) {
+        DateTime now = DateTime::get_Now();
+        int cur_day = now.get_DayOfWeek();
+        int cur_hour = now.get_Hour();
+        int cur_total = cur_day * 24 + cur_hour;
+        int day = (_rtc_day != -1 ? _rtc_day : cur_day);
+        int hour = (_rtc_hour != -1 ? _rtc_hour : cur_hour);
+        int total = day * 24 + hour;
+        int diff = total - cur_total;
+        if (diff < 0)
+                diff += 24 * 7;
+        rtcHourOverride = diff;
+    }
 }
 

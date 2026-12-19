@@ -3,7 +3,7 @@
 	licensed under the terms supplied at the end of this file (for the terms are very long!)
 	Differences from that baseline version are:
 
-	Copyright (C) 2008-2010 DeSmuME team
+	Copyright (C) 2008-2023 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -24,10 +24,17 @@
 #define INPUTDX_INCLUDED
 
 #include <windows.h>
-#include <Mmsystem.h>
+#include <mmsystem.h>
 #define DIRECTINPUT_VERSION 0x0800
+#ifndef __MINGW32__
 #include "directx/dinput.h"
-#include "directx/xinput.h"
+#include "directx/XInput.h"
+#else
+/* use the directx headers mingw ships, microsoft's dont work with gcc */
+#define CINTERFACE
+#include <xinput.h>
+#include <dinput.h>
+#endif
 
 typedef struct
 {
@@ -153,9 +160,15 @@ struct SPaddle {
     WORD INC;
 };
 
+struct SHCV1000 {
+	BOOL Enabled;
+	WORD SCANKEY;
+};
+
 extern SGuitar Guitar;
 extern SPiano Piano;
 extern SPaddle Paddle;
+extern SHCV1000 HCV1000;
 
 #endif
 

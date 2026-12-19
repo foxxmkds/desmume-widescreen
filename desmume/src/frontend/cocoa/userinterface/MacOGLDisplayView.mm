@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -18,13 +18,19 @@
 #include "MacOGLDisplayView.h"
 #include <mach/semaphore.h>
 #include "../utilities.h"
+#import "../cocoa_globals.h"
 
+#if !defined(MAC_OS_X_VERSION_10_9)
+	#define NSOpenGLProfileVersion4_1Core 0x4100
+	#define kCGLOGLPVersion_GL4_Core      0x4100
+#endif
 
 @implementation DisplayViewOpenGLLayer
 
 @synthesize _cdv;
+@synthesize presenter;
 
-- (id)init
+- (id) initWithDisplayPresenter:(MacOGLDisplayPresenter *)thePresenter
 {
 	self = [super init];
 	if(self == nil)
@@ -33,8 +39,25 @@
 	}
 	
 	_cdv = NULL;
+	presenter = thePresenter;
 	
-    [self setBounds:CGRectMake(0.0f, 0.0f, (float)GPU_FRAMEBUFFER_NATIVE_WIDTH, (float)GPU_FRAMEBUFFER_NATIVE_HEIGHT)];
+	if (thePresenter != NULL)
+	{
+		const ClientDisplayPresenterProperties &cdpp = thePresenter->GetPresenterProperties();
+		[self setBounds:CGRectMake(0.0f, 0.0f, (float)cdpp.viewportLogicalWidth, (float)cdpp.viewportLogicalHeight)];
+		
+#if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
+		if ([self respondsToSelector:@selector(setContentsScale:)])
+		{
+			[self setContentsScale:cdpp.clientScale];
+		}
+#endif
+	}
+	else
+	{
+		[self setBounds:CGRectMake(0.0f, 0.0f, (float)GPU_FRAMEBUFFER_NATIVE_WIDTH, (float)GPU_FRAMEBUFFER_NATIVE_HEIGHT)];
+	}
+	
 	[self setAsynchronous:NO];
 	[self setOpaque:YES];
 	
@@ -74,21 +97,29 @@
 
 #pragma mark -
 
+MacOGLClientSharedData::MacOGLClientSharedData()
+{
+	// Do nothing. This class is a platform-specific placeholder.
+}
+
+MacOGLClientSharedData::~MacOGLClientSharedData()
+{
+	// Do nothing. This class is a platform-specific placeholder.
+}
+
+#pragma mark -
+
 void MacOGLClientFetchObject::operator delete(void *ptr)
 {
 	MacOGLClientFetchObject *fetchObjectPtr = (MacOGLClientFetchObject *)ptr;
-	[(MacClientSharedObject *)(fetchObjectPtr->GetClientData()) release];
-	
 	CGLContextObj context = fetchObjectPtr->GetContext();
 	
 	if (context != NULL)
 	{
-		OGLContextInfo *contextInfo = fetchObjectPtr->GetContextInfo();
 		CGLContextObj prevContext = CGLGetCurrentContext();
 		CGLSetCurrentContext(context);
 		
 		[fetchObjectPtr->GetNSContext() release];
-		delete contextInfo;
 		::operator delete(ptr);
 		
 		CGLSetCurrentContext(prevContext);
@@ -97,42 +128,84 @@ void MacOGLClientFetchObject::operator delete(void *ptr)
 
 MacOGLClientFetchObject::MacOGLClientFetchObject()
 {
+	NSOpenGLPixelFormat *nsPixelFormat = nil;
+	bool useContext_3_2 = false;
+	
 	// Initialize the OpenGL context.
 	//
 	// We create an NSOpenGLContext and extract the CGLContextObj from it because
 	// [NSOpenGLContext CGLContextObj] is available on macOS 10.5 Leopard, but
 	// [NSOpenGLContext initWithCGLContextObj:] is only available on macOS 10.6
 	// Snow Leopard.
-	bool useContext_3_2 = false;
 	NSOpenGLPixelFormatAttribute attributes[] = {
 		NSOpenGLPFAColorSize, (NSOpenGLPixelFormatAttribute)24,
 		NSOpenGLPFAAlphaSize, (NSOpenGLPixelFormatAttribute)8,
 		NSOpenGLPFADepthSize, (NSOpenGLPixelFormatAttribute)0,
 		NSOpenGLPFAStencilSize, (NSOpenGLPixelFormatAttribute)0,
+		NSOpenGLPFAAccelerated,
+		NSOpenGLPFANoRecovery,
 		(NSOpenGLPixelFormatAttribute)0, (NSOpenGLPixelFormatAttribute)0,
 		(NSOpenGLPixelFormatAttribute)0
 	};
 	
+	// Normally, supporting Automatic Graphics Switching and allowing the context
+	// to use the integrated GPU requires NSOpenGLPFAAllowOfflineRenderers in the
+	// pixel format attributes. However, GPUs that can't support Metal are also
+	// too slow to run most of the video filters on OpenGL, and also show poor
+	// performance when running multiple display windows with high GPU scaling
+	// factors. Therefore, we will NOT allow OpenGL to run contexts on the
+	// integrated GPU for performance reasons. -rogerman (2025/03/26)
+	
 #ifdef _OGLDISPLAYOUTPUT_3_2_H_
-	// If we can support a 3.2 Core Profile context, then request that in our
-	// pixel format attributes.
-	useContext_3_2 = IsOSXVersionSupported(10, 7, 0);
-	if (useContext_3_2)
+	// Request the latest context profile that is available on the system.
+	const bool isMavericksSupported    = IsOSXVersionSupported(10, 9, 0);
+	const bool isMountainLionSupported = (isMavericksSupported    || IsOSXVersionSupported(10, 8, 0));
+	const bool isLionSupported         = (isMountainLionSupported || IsOSXVersionSupported(10, 7, 0));
+	
+	if (isLionSupported)
 	{
-		attributes[8] = NSOpenGLPFAOpenGLProfile;
-		attributes[9] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion3_2Core;
+		attributes[10] = NSOpenGLPFAOpenGLProfile;
+		if ( (nsPixelFormat == nil) && isMavericksSupported )
+		{
+			attributes[11] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion4_1Core;
+			nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+			useContext_3_2 = true;
+		}
+		
+		if ( (nsPixelFormat == nil) && isMountainLionSupported )
+		{
+			attributes[11] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion3_2Core;
+			nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+			useContext_3_2 = true;
+		}
+		
+		if ( (nsPixelFormat == nil) && isLionSupported )
+		{
+			attributes[11] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersionLegacy;
+			nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+			useContext_3_2 = false;
+		}
 	}
 #endif
 	
-	NSOpenGLPixelFormat *nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
 	if (nsPixelFormat == nil)
 	{
-		// If we can't get a 3.2 Core Profile context, then switch to using a
-		// legacy context instead.
-		useContext_3_2 = false;
-		attributes[9] = (NSOpenGLPixelFormatAttribute)0;
+		// Don't request any specific context version, which defaults to requesting a
+		// legacy context.
 		attributes[10] = (NSOpenGLPixelFormatAttribute)0;
+		attributes[11] = (NSOpenGLPixelFormatAttribute)0;
 		nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+		useContext_3_2 = false;
+	}
+	
+	if (nsPixelFormat == nil)
+	{
+		// Something is seriously wrong if we haven't gotten a context yet.
+		// Fall back to the software renderer.
+		attributes[8] = (NSOpenGLPixelFormatAttribute)0;
+		attributes[9] = (NSOpenGLPixelFormatAttribute)0;
+		nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+		useContext_3_2 = false;
 	}
 	
 	_nsContext = [[NSOpenGLContext alloc] initWithFormat:nsPixelFormat shareContext:nil];
@@ -143,23 +216,32 @@ MacOGLClientFetchObject::MacOGLClientFetchObject()
 	CGLContextObj prevContext = CGLGetCurrentContext();
 	CGLSetCurrentContext(_context);
 	
+	OGLContextInfo *newContextInfo = NULL;
+	
 #ifdef _OGLDISPLAYOUTPUT_3_2_H_
 	if (useContext_3_2)
 	{
-		_contextInfo = new OGLContextInfo_3_2;
+		newContextInfo = new OGLContextInfo_3_2;
 	}
 	else
 #endif
 	{
-		_contextInfo = new OGLContextInfo_Legacy;
+		newContextInfo = new OGLContextInfo_Legacy;
 	}
 	
 	CGLSetCurrentContext(prevContext);
 	
-	_clientData = [[MacClientSharedObject alloc] init];
+	_id = GPUClientFetchObjectID_MacOpenGL;
+	snprintf(_name, sizeof(_name) - 1, "macOS OpenGL v%i.%i", newContextInfo->GetVersionMajor(), newContextInfo->GetVersionMinor());
+	strlcpy(_description, newContextInfo->GetRendererString(), sizeof(_description) - 1);
 	
-	_spinlockTexFetch[NDSDisplayID_Main]  = OS_SPINLOCK_INIT;
-	_spinlockTexFetch[NDSDisplayID_Touch] = OS_SPINLOCK_INIT;
+	_clientData = new MacOGLClientSharedData;
+	((MacOGLClientSharedData *)_clientData)->SetContextInfo(newContextInfo);
+}
+
+MacOGLClientFetchObject::~MacOGLClientFetchObject()
+{
+	delete (MacOGLClientSharedData *)this->_clientData;
 }
 
 NSOpenGLContext* MacOGLClientFetchObject::GetNSContext() const
@@ -172,55 +254,107 @@ CGLContextObj MacOGLClientFetchObject::GetContext() const
 	return this->_context;
 }
 
+bool MacOGLClientFetchObject::CanProcessFetchOnGPU() const
+{
+	return ((MacOGLClientSharedData *)this->_clientData)->CanProcessFetchOnGPU();
+}
+
+void MacOGLClientFetchObject::FetchNativeDisplayToSrcClone(const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock)
+{
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	sharedData->FetchNativeDisplayToSrcClone(this->_fetchDisplayInfo, displayID, bufferIndex, needsLock);
+}
+
+void MacOGLClientFetchObject::FetchCustomDisplayToSrcClone(const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock)
+{
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	sharedData->FetchCustomDisplayToSrcClone(this->_fetchDisplayInfo, displayID, bufferIndex, needsLock);
+}
+
+void MacOGLClientFetchObject::SetPauseState(bool theState)
+{
+	if (theState == this->_pauseState)
+	{
+		return;
+	}
+	
+	if (theState)
+	{
+		CGLContextObj prevContext = CGLGetCurrentContext();
+		CGLSetCurrentContext(this->_context);
+		glFinish();
+		CGLSetCurrentContext(prevContext);
+	}
+	
+	this->MacGPUFetchObjectDisplayLink::SetPauseState(theState);
+}
+
 void MacOGLClientFetchObject::Init()
 {
-	[(MacClientSharedObject *)this->_clientData setGPUFetchObject:this];
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	const NDSDisplayInfo &currentDisplayInfo = GPU->GetDisplayInfo();
 	
 	CGLContextObj prevContext = CGLGetCurrentContext();
-	CGLSetCurrentContext(_context);
-	this->OGLClientFetchObject::Init();
+	CGLSetCurrentContext(this->_context);
+	sharedData->InitOGL(this->_fetchDisplayInfo, currentDisplayInfo);
 	CGLSetCurrentContext(prevContext);
+	
+	this->MacGPUFetchObjectDisplayLink::Init();
 }
 
 void MacOGLClientFetchObject::SetFetchBuffers(const NDSDisplayInfo &currentDisplayInfo)
 {
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLClientFetchObject::SetFetchBuffers(currentDisplayInfo);
+	this->GPUClientFetchObject::SetFetchBuffers(currentDisplayInfo);
+	sharedData->SetFetchBuffersOGL(this->_fetchDisplayInfo, currentDisplayInfo);
 	CGLUnlockContext(this->_context);
 }
 
 void MacOGLClientFetchObject::FetchFromBufferIndex(const u8 index)
 {
-	MacClientSharedObject *sharedViewObject = (MacClientSharedObject *)this->_clientData;
-	this->_useDirectToCPUFilterPipeline = ([sharedViewObject numberViewsUsingDirectToCPUFiltering] > 0);
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
 	
-	semaphore_wait([sharedViewObject semaphoreFramebufferPageAtIndex:index]);
-	[sharedViewObject setFramebufferState:ClientDisplayBufferState_Reading index:index];
+	const bool preferCPUVideoProcessing = (this->GetNumberViewsPreferringCPUVideoProcessing() > 0);
+	sharedData->SetPreferCPUVideoProcessing(preferCPUVideoProcessing);
+	
+	const bool willFilterDirectToCPU = (this->GetNumberViewsUsingDirectToCPUFiltering() > 0);
+	sharedData->SetUseDirectToCPUFilterPipeline(willFilterDirectToCPU);
+	
+	semaphore_wait( this->SemaphoreFramebufferPageAtIndex(index) );
+	this->SetFramebufferState(ClientDisplayBufferState_Reading, index);
 	
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLClientFetchObject::FetchFromBufferIndex(index);
+	
+	this->GPUClientFetchObject::FetchFromBufferIndex(index);
+	
+	const NDSDisplayInfo &currentDisplayInfo = this->GetFetchDisplayInfoForBufferIndex(index);
+	sharedData->FetchFromBufferIndexOGL(index, currentDisplayInfo);
+	glFlush();
+	
 	CGLUnlockContext(this->_context);
 	
-	[sharedViewObject setFramebufferState:ClientDisplayBufferState_Idle index:index];
-	semaphore_signal([sharedViewObject semaphoreFramebufferPageAtIndex:index]);
+	this->SetFramebufferState(ClientDisplayBufferState_Idle, index);
+	semaphore_signal( this->SemaphoreFramebufferPageAtIndex(index) );
 }
 
-GLuint MacOGLClientFetchObject::GetFetchTexture(const NDSDisplayID displayID)
+void MacOGLClientFetchObject::_FetchNativeDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex)
 {
-	OSSpinLockLock(&this->_spinlockTexFetch[displayID]);
-	const GLuint texFetchID = this->OGLClientFetchObject::GetFetchTexture(displayID);
-	OSSpinLockUnlock(&this->_spinlockTexFetch[displayID]);
-	
-	return texFetchID;
+	// This method is called from MacOGLClientFetchObject::FetchFromBufferIndex(), and so
+	// we should have already been assigned the current context.
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	sharedData->FetchNativeDisplayByID_OGL(this->_fetchDisplayInfo, displayID, bufferIndex);
 }
 
-void MacOGLClientFetchObject::SetFetchTexture(const NDSDisplayID displayID, GLuint texID)
+void MacOGLClientFetchObject::_FetchCustomDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex)
 {
-	OSSpinLockLock(&this->_spinlockTexFetch[displayID]);
-	this->OGLClientFetchObject::SetFetchTexture(displayID, texID);
-	OSSpinLockUnlock(&this->_spinlockTexFetch[displayID]);
+	// This method is called from MacOGLClientFetchObject::FetchFromBufferIndex(), and so
+	// we should have already been assigned the current context.
+	MacOGLClientSharedData *sharedData = (MacOGLClientSharedData *)this->_clientData;
+	sharedData->FetchCustomDisplayByID_OGL(this->_fetchDisplayInfo, displayID, bufferIndex);
 }
 
 #pragma mark -
@@ -249,13 +383,20 @@ MacOGLDisplayPresenter::MacOGLDisplayPresenter()
 	__InstanceInit(nil);
 }
 
-MacOGLDisplayPresenter::MacOGLDisplayPresenter(MacClientSharedObject *sharedObject) : MacDisplayPresenterInterface(sharedObject)
+MacOGLDisplayPresenter::MacOGLDisplayPresenter(MacOGLClientFetchObject *fetchObject)
 {
-	__InstanceInit(sharedObject);
+	__InstanceInit(fetchObject);
 }
 
-void MacOGLDisplayPresenter::__InstanceInit(MacClientSharedObject *sharedObject)
+MacOGLDisplayPresenter::MacOGLDisplayPresenter(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &cdpp) : OGLDisplayPresenter(cdpp)
 {
+	__InstanceInit(fetchObject);
+}
+
+void MacOGLDisplayPresenter::__InstanceInit(MacOGLClientFetchObject *fetchObject)
+{
+	_nsPixelFormat = nil;
+	
 	// Initialize the OpenGL context.
 	//
 	// We create an NSOpenGLContext and extract the CGLContextObj from it because
@@ -268,26 +409,63 @@ void MacOGLDisplayPresenter::__InstanceInit(MacClientSharedObject *sharedObject)
 		NSOpenGLPFADepthSize, (NSOpenGLPixelFormatAttribute)0,
 		NSOpenGLPFAStencilSize, (NSOpenGLPixelFormatAttribute)0,
 		NSOpenGLPFADoubleBuffer,
+		NSOpenGLPFAAccelerated,
+		NSOpenGLPFANoRecovery,
 		(NSOpenGLPixelFormatAttribute)0, (NSOpenGLPixelFormatAttribute)0,
 		(NSOpenGLPixelFormatAttribute)0
 	};
 	
+	// Normally, supporting Automatic Graphics Switching and allowing the context
+	// to use the integrated GPU requires NSOpenGLPFAAllowOfflineRenderers in the
+	// pixel format attributes. However, GPUs that can't support Metal are also
+	// too slow to run most of the video filters on OpenGL, and also show poor
+	// performance when running multiple display windows with high GPU scaling
+	// factors. Therefore, we will NOT allow OpenGL to run contexts on the
+	// integrated GPU for performance reasons. -rogerman (2025/03/26)
+	
 #ifdef _OGLDISPLAYOUTPUT_3_2_H_
-	// If we can support a 3.2 Core Profile context, then request that in our
-	// pixel format attributes.
-	bool useContext_3_2 = IsOSXVersionSupported(10, 7, 0);
-	if (useContext_3_2)
+	// Request the latest context profile that is available on the system.
+	const bool isMavericksSupported    = IsOSXVersionSupported(10, 9, 0);
+	const bool isMountainLionSupported = (isMavericksSupported    || IsOSXVersionSupported(10, 8, 0));
+	const bool isLionSupported         = (isMountainLionSupported || IsOSXVersionSupported(10, 7, 0));
+	
+	if (isLionSupported)
 	{
-		attributes[9] = NSOpenGLPFAOpenGLProfile;
-		attributes[10] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion3_2Core;
+		attributes[11] = NSOpenGLPFAOpenGLProfile;
+		if ( (_nsPixelFormat == nil) && isMavericksSupported )
+		{
+			attributes[12] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion4_1Core;
+			_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+		}
+		
+		if ( (_nsPixelFormat == nil) && isMountainLionSupported )
+		{
+			attributes[12] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersion3_2Core;
+			_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+		}
+		
+		if ( (_nsPixelFormat == nil) && isLionSupported )
+		{
+			attributes[12] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersionLegacy;
+			_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+		}
 	}
 #endif
 	
 	_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
 	if (_nsPixelFormat == nil)
 	{
-		// If we can't get a 3.2 Core Profile context, then switch to using a
-		// legacy context instead.
+		// Don't request any specific context version, which defaults to requesting a
+		// legacy context.
+		attributes[11] = (NSOpenGLPixelFormatAttribute)0;
+		attributes[12] = (NSOpenGLPixelFormatAttribute)0;
+		_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+	}
+	
+	if (_nsPixelFormat == nil)
+	{
+		// Something is seriously wrong if we haven't gotten a context yet.
+		// Fall back to the software renderer.
 		attributes[9] = (NSOpenGLPixelFormatAttribute)0;
 		attributes[10] = (NSOpenGLPixelFormatAttribute)0;
 		_nsPixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
@@ -297,12 +475,15 @@ void MacOGLDisplayPresenter::__InstanceInit(MacClientSharedObject *sharedObject)
 	
 	_nsContext = nil;
 	_context = nil;
-	_spinlockProcessedInfo = OS_SPINLOCK_INIT;
+	_unfairlockProcessedInfo = apple_unfairlock_create();
 	
-	if (sharedObject != nil)
-	{
-		SetFetchObject([sharedObject GPUFetchObject]);
-	}
+	SetFetchObject(fetchObject);
+}
+
+MacOGLDisplayPresenter::~MacOGLDisplayPresenter()
+{
+	apple_unfairlock_destroy(this->_unfairlockProcessedInfo);
+	this->_unfairlockProcessedInfo = NULL;
 }
 
 void MacOGLDisplayPresenter::Init()
@@ -318,7 +499,7 @@ void MacOGLDisplayPresenter::Init()
 	GLint profileVersion = 0;
 	CGLDescribePixelFormat(this->_pixelFormat, 0, kCGLPFAOpenGLProfile, &profileVersion);
 	
-	if (profileVersion == kCGLOGLPVersion_3_2_Core)
+	if ( (profileVersion == kCGLOGLPVersion_3_2_Core) || (profileVersion == kCGLOGLPVersion_GL4_Core) )
 	{
 		this->_contextInfo = new OGLContextInfo_3_2;
 	}
@@ -328,7 +509,7 @@ void MacOGLDisplayPresenter::Init()
 		this->_contextInfo = new OGLContextInfo_Legacy;
 	}
 	
-	this->OGLVideoOutput::Init();
+	this->OGLDisplayPresenter::Init();
 	CGLSetCurrentContext(prevContext);
 }
 
@@ -352,19 +533,11 @@ CGLContextObj MacOGLDisplayPresenter::GetContext() const
 	return this->_context;
 }
 
-void MacOGLDisplayPresenter::LoadHUDFont()
+void MacOGLDisplayPresenter::LoadHUDFont(const size_t glyphSize, const size_t glyphTileSize)
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::LoadHUDFont();
-	CGLUnlockContext(this->_context);
-}
-
-void MacOGLDisplayPresenter::SetScaleFactor(const double scaleFactor)
-{
-	CGLLockContext(this->_context);
-	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::SetScaleFactor(scaleFactor);
+	this->OGLDisplayPresenter::LoadHUDFont(glyphSize, glyphTileSize);
 	CGLUnlockContext(this->_context);
 }
 
@@ -372,7 +545,7 @@ void MacOGLDisplayPresenter::SetFiltersPreferGPU(const bool preferGPU)
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::SetFiltersPreferGPU(preferGPU);
+	this->OGLDisplayPresenter::SetFiltersPreferGPU(preferGPU);
 	CGLUnlockContext(this->_context);
 }
 
@@ -380,7 +553,7 @@ void MacOGLDisplayPresenter::SetOutputFilter(const OutputFilterTypeID filterID)
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::SetOutputFilter(filterID);
+	this->OGLDisplayPresenter::SetOutputFilter(filterID);
 	CGLUnlockContext(this->_context);
 }
 
@@ -388,7 +561,7 @@ void MacOGLDisplayPresenter::SetPixelScaler(const VideoFilterTypeID filterID)
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::SetPixelScaler(filterID);
+	this->OGLDisplayPresenter::SetPixelScaler(filterID);
 	CGLUnlockContext(this->_context);
 }
 
@@ -397,7 +570,7 @@ void MacOGLDisplayPresenter::LoadDisplays()
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::LoadDisplays();
+	this->OGLDisplayPresenter::LoadDisplays();
 	CGLUnlockContext(this->_context);
 }
 
@@ -405,92 +578,78 @@ void MacOGLDisplayPresenter::ProcessDisplays()
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::ProcessDisplays();
+	this->OGLDisplayPresenter::ProcessDisplays();
 	CGLUnlockContext(this->_context);
 }
 
-void MacOGLDisplayPresenter::CopyFrameToBuffer(uint32_t *dstBuffer)
+void MacOGLDisplayPresenter::CopyFrameToBuffer(Color4u8 *dstBuffer)
 {
 	CGLLockContext(this->_context);
 	CGLSetCurrentContext(this->_context);
-	this->OGLVideoOutput::CopyFrameToBuffer(dstBuffer);
+	this->OGLDisplayPresenter::CopyFrameToBuffer(dstBuffer);
 	CGLUnlockContext(this->_context);
 }
 
-const OGLProcessedFrameInfo& MacOGLDisplayPresenter::GetProcessedFrameInfo()
+const OGLFrameInfoProcessed& MacOGLDisplayPresenter::GetFrameInfoProcessed()
 {
-	OSSpinLockLock(&this->_spinlockProcessedInfo);
-	const OGLProcessedFrameInfo &processedInfo = this->OGLVideoOutput::GetProcessedFrameInfo();
-	OSSpinLockUnlock(&this->_spinlockProcessedInfo);
+	apple_unfairlock_lock(this->_unfairlockProcessedInfo);
+	const OGLFrameInfoProcessed &processedInfo = this->OGLDisplayPresenter::GetFrameInfoProcessed();
+	apple_unfairlock_unlock(this->_unfairlockProcessedInfo);
 	
 	return processedInfo;
 }
 
-void MacOGLDisplayPresenter::SetProcessedFrameInfo(const OGLProcessedFrameInfo &processedInfo)
+void MacOGLDisplayPresenter::SetFrameInfoProcessed(const OGLFrameInfoProcessed &processedInfo)
 {
-	OSSpinLockLock(&this->_spinlockProcessedInfo);
-	this->OGLVideoOutput::SetProcessedFrameInfo(processedInfo);
-	OSSpinLockUnlock(&this->_spinlockProcessedInfo);
-}
-
-void MacOGLDisplayPresenter::WriteLockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	const GPUClientFetchObject &fetchObj = this->GetFetchObject();
-	MacClientSharedObject *sharedViewObject = (MacClientSharedObject *)fetchObj.GetClientData();
-	
-	semaphore_wait([sharedViewObject semaphoreFramebufferPageAtIndex:bufferIndex]);
-}
-
-void MacOGLDisplayPresenter::ReadLockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	const GPUClientFetchObject &fetchObj = this->GetFetchObject();
-	MacClientSharedObject *sharedViewObject = (MacClientSharedObject *)fetchObj.GetClientData();
-	
-	semaphore_wait([sharedViewObject semaphoreFramebufferPageAtIndex:bufferIndex]);
-}
-
-void MacOGLDisplayPresenter::UnlockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	const GPUClientFetchObject &fetchObj = this->GetFetchObject();
-	MacClientSharedObject *sharedViewObject = (MacClientSharedObject *)fetchObj.GetClientData();
-	
-	semaphore_signal([sharedViewObject semaphoreFramebufferPageAtIndex:bufferIndex]);
+	apple_unfairlock_lock(this->_unfairlockProcessedInfo);
+	this->OGLDisplayPresenter::SetFrameInfoProcessed(processedInfo);
+	apple_unfairlock_unlock(this->_unfairlockProcessedInfo);
 }
 
 #pragma mark -
 
 MacOGLDisplayView::MacOGLDisplayView()
 {
-	__InstanceInit(nil);
+	ClientDisplayPresenterProperties defaultViewProps = ClientDisplayPresenter::GetDefaultProperties();
+	__InstanceInit(nil, defaultViewProps);
 }
 
-MacOGLDisplayView::MacOGLDisplayView(MacClientSharedObject *sharedObject)
+MacOGLDisplayView::MacOGLDisplayView(MacOGLClientFetchObject *fetchObject)
 {
-	__InstanceInit(sharedObject);
+	ClientDisplayPresenterProperties defaultViewProps = ClientDisplayPresenter::GetDefaultProperties();
+	__InstanceInit(fetchObject, defaultViewProps);
+}
+
+MacOGLDisplayView::MacOGLDisplayView(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &props)
+{
+	__InstanceInit(fetchObject, props);
 }
 
 MacOGLDisplayView::~MacOGLDisplayView()
 {
 	[this->_caLayer release];
+	
+	apple_unfairlock_destroy(this->_unfairlockViewNeedsFlush);
+	this->_unfairlockViewNeedsFlush = NULL;
 }
 
-void MacOGLDisplayView::__InstanceInit(MacClientSharedObject *sharedObject)
+void MacOGLDisplayView::__InstanceInit(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &props)
 {
 	_allowViewUpdates = false;
-	_spinlockViewNeedsFlush = OS_SPINLOCK_INIT;
+	_unfairlockViewNeedsFlush = apple_unfairlock_create();
 	
-	MacOGLDisplayPresenter *newOpenGLPresenter = new MacOGLDisplayPresenter(sharedObject);
+	MacOGLDisplayPresenter *newOpenGLPresenter = new MacOGLDisplayPresenter(fetchObject, props);
 	_presenter = newOpenGLPresenter;
 	
-	_caLayer = [[DisplayViewOpenGLLayer alloc] init];
+	_caLayer = [[DisplayViewOpenGLLayer alloc] initWithDisplayPresenter:newOpenGLPresenter];
 	[_caLayer setClientDisplayView:this];
 }
 
 bool MacOGLDisplayView::GetViewNeedsFlush()
 {
-	OSSpinLockLock(&this->_spinlockViewNeedsFlush);
+	apple_unfairlock_lock(this->_unfairlockViewNeedsFlush);
 	const bool viewNeedsFlush = this->_viewNeedsFlush;
-	OSSpinLockUnlock(&this->_spinlockViewNeedsFlush);
+	apple_unfairlock_unlock(this->_unfairlockViewNeedsFlush);
 	
 	return viewNeedsFlush;
 }
@@ -513,17 +672,17 @@ void MacOGLDisplayView::SetViewNeedsFlush()
 		// will eventually get flushed.
 		this->SetAllowViewFlushes(true);
 		
-		OSSpinLockLock(&this->_spinlockViewNeedsFlush);
+		apple_unfairlock_lock(this->_unfairlockViewNeedsFlush);
 		this->_viewNeedsFlush = true;
-		OSSpinLockUnlock(&this->_spinlockViewNeedsFlush);
+		apple_unfairlock_unlock(this->_unfairlockViewNeedsFlush);
 	}
 }
 
 void MacOGLDisplayView::SetAllowViewFlushes(bool allowFlushes)
 {
 	CGDirectDisplayID displayID = (CGDirectDisplayID)this->GetDisplayViewID();
-	MacClientSharedObject *sharedData = ((MacOGLDisplayPresenter *)this->_presenter)->GetSharedData();
-	[sharedData displayLinkStartUsingID:displayID];
+	MacOGLClientFetchObject &fetchObj = (MacOGLClientFetchObject &)this->_presenter->GetFetchObject();
+	fetchObj.DisplayLinkStartUsingID(displayID);
 }
 
 void MacOGLDisplayView::SetUseVerticalSync(const bool useVerticalSync)
@@ -540,9 +699,9 @@ void MacOGLDisplayView::SetUseVerticalSync(const bool useVerticalSync)
 
 void MacOGLDisplayView::FlushView(void *userData)
 {
-	OSSpinLockLock(&this->_spinlockViewNeedsFlush);
+	apple_unfairlock_lock(this->_unfairlockViewNeedsFlush);
 	this->_viewNeedsFlush = false;
-	OSSpinLockUnlock(&this->_spinlockViewNeedsFlush);
+	apple_unfairlock_unlock(this->_unfairlockViewNeedsFlush);
 	
 	CGLContextObj context = ((MacOGLDisplayPresenter *)this->_presenter)->GetContext();
 	

@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2011-2018 DeSmuME team
+	Copyright (C) 2011-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -18,7 +18,6 @@
 
 #import <Cocoa/Cocoa.h>
 #include <pthread.h>
-#include <libkern/OSAtomic.h>
 #include <string>
 #import "cocoa_util.h"
 
@@ -27,16 +26,18 @@
 
 
 class ClientExecutionControl;
+class ClientEmulationOutput;
+class ClientEmulationOutputManager;
+class ClientDisplayViewOutputManager;
+class MacGraphicsControl;
 @class CocoaDSCore;
 @class CocoaDSController;
 @class CocoaDSFirmware;
-@class CocoaDSGPU;
-@class CocoaDSOutput;
+@class CocoaDSCheatManager;
 
 typedef struct
 {
 	CocoaDSCore *cdsCore;
-	pthread_rwlock_t rwlockOutputList;
 	pthread_mutex_t mutexThreadExecute;
 	pthread_cond_t condThreadExecute;
 	pthread_rwlock_t rwlockCoreExecute;
@@ -45,10 +46,13 @@ typedef struct
 @interface CocoaDSCore : NSObject
 {
 	ClientExecutionControl *execControl;
+	ClientEmulationOutputManager *outputManager;
+	ClientDisplayViewOutputManager *macDisplayOutputManager;
+	MacGraphicsControl *graphicsControl;
 	
 	CocoaDSController *cdsController;
 	CocoaDSFirmware *cdsFirmware;
-	CocoaDSGPU *cdsGPU;
+	CocoaDSCheatManager *cdsCheatManager;
 	NSMutableArray *cdsOutputList;
 	
 	pthread_t coreThread;
@@ -65,20 +69,24 @@ typedef struct
 	NSString *firmwareMACAddressSelectionString;
 	NSString *currentSessionMACAddressString;
 	
-	OSSpinLock spinlockCdsController;
-	OSSpinLock spinlockMasterExecute;
+	apple_unfairlock_t _unfairlockMasterExecute;
 }
 
 @property (readonly, nonatomic) ClientExecutionControl *execControl;
+@property (readonly, nonatomic) ClientEmulationOutputManager *outputManager;
+@property (readonly, nonatomic) ClientDisplayViewOutputManager *macDisplayOutputManager;
+@property (readonly, nonatomic) MacGraphicsControl *graphicsControl;
 
-@property (retain) CocoaDSController *cdsController;
 @property (retain) CocoaDSFirmware *cdsFirmware;
-@property (retain) CocoaDSGPU *cdsGPU;
-@property (retain) NSMutableArray *cdsOutputList;
+@property (readonly) CocoaDSController *cdsController;
+@property (readonly) CocoaDSCheatManager *cdsCheatManager;
+@property (readonly) NSMutableArray *cdsOutputList;
 
 @property (assign) BOOL masterExecute;
 @property (assign) BOOL isFrameSkipEnabled;
+@property (assign) NSInteger framesToSkipSetting;
 @property (assign) NSInteger coreState;
+@property (assign) BOOL emulationPaused;
 
 @property (assign) BOOL isSpeedLimitEnabled;
 @property (assign) BOOL isCheatingEnabled;
@@ -131,7 +139,6 @@ typedef struct
 - (BOOL) isSlot1Ejected;
 - (void) slot1Eject;
 
-- (void) changeRomSaveType:(NSInteger)saveTypeID;
 - (void) updateExecutionSpeedStatus;
 - (void) updateSlot1DeviceStatus;
 
@@ -140,8 +147,8 @@ typedef struct
 - (void) getTimedEmulatorStatistics:(NSTimer *)timer;
 - (NSUInteger) frameNumber;
 
-- (void) addOutput:(CocoaDSOutput *)theOutput;
-- (void) removeOutput:(CocoaDSOutput *)theOutput;
+- (void) addOutput:(ClientEmulationOutput *)theOutput;
+- (void) removeOutput:(ClientEmulationOutput *)theOutput;
 - (void) removeAllOutputs;
 
 - (NSString *) cpuEmulationEngineString;

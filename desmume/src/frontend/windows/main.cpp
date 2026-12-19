@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2006 Theo Berkau
-	Copyright (C) 2006-2019 DeSmuME team
+	Copyright (C) 2006-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -15,6 +15,7 @@
 	You should have received a copy of the GNU General Public License
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026-12-19 for WiDeScreen input mapping and AVI screen selection.
 
 // icon gradient: #f6f6fb to #8080c0
 // RGB(246, 246, 251) to RGB(128, 128, 192)
@@ -26,8 +27,8 @@
 #include <string>
 #include <vector>
 
-#include <Winuser.h>
-#include <Winnls.h>
+#include <winuser.h>
+#include <winnls.h>
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <shellapi.h>
@@ -52,7 +53,6 @@
 #include "slot2.h"
 #include "GPU.h"
 #include "SPU.h"
-#include "OGLRender.h"
 #include "OGLRender_3_2.h"
 #include "rasterize.h"
 #include "gfx3d.h"
@@ -101,9 +101,9 @@
 #include "palView.h"
 #include "tileView.h"
 #include "oamView.h"
-#include "mapview.h"
-#include "matrixview.h"
-#include "lightview.h"
+#include "mapView.h"
+#include "matrixView.h"
+#include "lightView.h"
 #include "slot1_config.h"
 #include "gbaslot_config.h"
 #include "cheatsWin.h"
@@ -318,13 +318,10 @@ extern bool killStylusOffScreen;
 
 extern LRESULT CALLBACK RamSearchProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void InitRamSearch();
-void FilterUpdate(HWND hwnd, bool user=true);
+void SetWindowMagnificationFilter(HWND hwnd, int filterID, bool user=true);
 
 CRITICAL_SECTION win_execute_sync;
 volatile int win_sound_samplecounter = 0;
-
-CRITICAL_SECTION win_backbuffer_sync;
-volatile bool backbuffer_invalidate = false;
 
 Lock::Lock() : m_cs(&win_execute_sync) { EnterCriticalSection(m_cs); }
 Lock::Lock(CRITICAL_SECTION& cs) : m_cs(&cs) { EnterCriticalSection(m_cs); }
@@ -357,7 +354,7 @@ Lock::~Lock() { LeaveCriticalSection(m_cs); }
 
 LRESULT CALLBACK WindowProcedure (HWND, UINT, WPARAM, LPARAM);
 
-char SavName[MAX_PATH] = {0};
+wchar_t SavName[MAX_PATH] = {0};
 char ImportSavName[MAX_PATH] = {0};
 char szClassName[ ] = "DeSmuME";
 int romnum = 0;
@@ -407,8 +404,6 @@ u32 glock = 0;
 BOOL finished = FALSE;
 bool romloaded = false;
 
-void* displayBufferToAvi = NULL;
-
 void SetScreenGap(int gap);
 
 float DefaultWidth;
@@ -455,19 +450,6 @@ unsigned short windowSize = 0;
 bool fsWindow = false;
 bool autoHideCursor = false;
 
-class GPUEventHandlerWindows : public GPUEventHandlerDefault
-{
-public:
-	virtual void DidFrameEnd(bool isFrameSkipped, const NDSDisplayInfo &latestDisplayInfo)
-	{
-		if (isFrameSkipped)
-		{
-			return;
-		}
-
-		DRV_AviVideoUpdate(displayBufferToAvi, latestDisplayInfo);
-	}
-};
 
 class WinPCapInterface : public ClientPCapInterface
 {
@@ -517,8 +499,6 @@ public:
 		_pcap_breakloop((pcap_t *)dev);
 	}
 };
-
-GPUEventHandlerWindows *WinGPUEvent = NULL;
 
 LRESULT CALLBACK HUDFontSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK GFX3DSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp);
@@ -674,9 +654,6 @@ void ScaleScreen(float factor, bool user)
 			factor = 1.5f;
 		else if(factor==kScale2point5x)
 			factor = 2.5f;
-		
-		//don't incorporate prescale into these calculations
-		factor /= video.prescaleHD;
 
 		if (video.layout == 0)
 			MainWindow->setClientSize((int)(video.rotatedwidthgap() * factor), (int)(video.rotatedheightgap() * factor));
@@ -759,8 +736,18 @@ void UnscaleScreenCoords(s32& x, s32& y)
 				y = (y*defheight) / winheight / 2;
 			}
 
-	x = video.dividebyratio(x);
-	y = video.dividebyratio(y * 4 / 3);
+	// A WiDeScreen pixel has a different scale on each axis. Rotate the
+	// scale factors with the screen, keeping touch input in DS coordinates.
+	if (video.layout == 0 && (video.rotation == 90 || video.rotation == 270))
+	{
+		x = x * (GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2) / video.height;
+		y = video.dividebyratio(y);
+	}
+	else
+	{
+		x = video.dividebyratio(x);
+		y = y * (GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2) / video.height;
+	}
 }
 
 // input x,y should be windows client-space coords already at 1x scaling.
@@ -773,7 +760,7 @@ void ToDSScreenRelativeCoords(s32& x, s32& y, int whichScreen)
 
 	if (video.layout == 0)
 	{
-		int gapSize = video.dividebyratio(video.scaledscreengap());
+		int gapSize = video.screengap;
 		// first deal with rotation
 		switch(video.rotation)
 		{
@@ -1296,13 +1283,14 @@ static void StepRunLoop_Core()
 
 static void StepRunLoop_Paused()
 {
+	input_acquire();
+
 	paused = TRUE;
 	Sleep(50);
 
 	// periodically update single-core OSD when paused and in the foreground
 	if(CommonSettings.single_core() && GetActiveWindow() == mainLoopData.hwnd)
 	{
-		video.srcBuffer = (u8*)GPU->GetDisplayInfo().masterCustomBuffer;
 		DoDisplay();
 	}
 
@@ -1315,14 +1303,6 @@ static void StepRunLoop_User()
 
 	Hud.fps = mainLoopData.fps;
 	Hud.fps3d = GPU->GetFPSRender3D();
-
-	if (mainLoopData.framesskipped == 0)
-	{
-		WaitForSingleObject(display_done_event, display_done_timeout);
-		Display();
-	}
-	ResetEvent(display_done_event);
-
 	mainLoopData.fps3d = Hud.fps3d;
 
 	mainLoopData.toolframecount++;
@@ -1490,7 +1470,7 @@ bool NDS_Pause(bool showMsg)
 	while (!paused) {}
 	if (showMsg) INFO("Emulation paused\n");
 
-	SetWindowText(MainWindow->getHWnd(), "Paused");
+	SetWindowTextW(MainWindow->getHWnd(), L"Paused");
 	MainWindowToolbar->ChangeButtonBitmap(IDM_PAUSE, IDB_PLAY);
 	return true;
 }
@@ -1580,6 +1560,7 @@ static BOOL LoadROM(const char * filename, const char * physicalName, const char
 		Guitar.Enabled	= (selectedSlot2Type == NDS_SLOT2_GUITARGRIP)?true:false;
 		Piano.Enabled	= (selectedSlot2Type == NDS_SLOT2_EASYPIANO)?true:false;
 		Paddle.Enabled	= (selectedSlot2Type == NDS_SLOT2_PADDLE)?true:false;
+		HCV1000.Enabled = (selectedSlot2Type == NDS_SLOT2_HCV1000)?true:false;
 		
 		LoadSaveStateInfo();
 		lagframecounter=0;
@@ -1864,7 +1845,7 @@ class WinDriver : public BaseDriver
 static void RefreshMicSettings()
 {
 	Mic_DeInit_Physical();
-	if(CommonSettings.micMode == TCommonSettings::Sample)
+	if(CommonSettings.micMode == MicMode_Sample)
 	{
 		if(!LoadSamples(MicSampleName))
 		{
@@ -1878,7 +1859,7 @@ static void RefreshMicSettings()
 	else
 	{
 		LoadSamples(nullptr);
-		if(CommonSettings.micMode == TCommonSettings::Physical)
+		if(CommonSettings.micMode == MicMode_Physical)
 		{
 			Mic_Init_Physical();
 		}
@@ -1888,12 +1869,12 @@ static void RefreshMicSettings()
 static void SyncGpuBpp()
 {
 	//either of these works. 666 must be packed as 888
-	if(gpu_bpp == 18)
-		GPU->SetColorFormat(NDSColorFormat_BGR666_Rev);
+	if (gpu_bpp == 18)
+		WinGPUEvent->SetColorFormat(NDSColorFormat_BGR666_Rev);
 	else if(gpu_bpp == 15)
-		GPU->SetColorFormat(NDSColorFormat_BGR555_Rev);
+		WinGPUEvent->SetColorFormat(NDSColorFormat_BGR555_Rev);
 	else
-		GPU->SetColorFormat(NDSColorFormat_BGR888_Rev);
+		WinGPUEvent->SetColorFormat(NDSColorFormat_BGR888_Rev);
 }
 
 static BOOL OpenCoreSystemCP(const char* filename_syscp)
@@ -1915,6 +1896,10 @@ int _main()
 	InitDecoder();
 
 	dwMainThread = GetCurrentThreadId();
+
+	oglrender_init = &windows_opengl_init;
+	oglrender_beginOpenGL = &wgl_beginOpenGL;
+	oglrender_endOpenGL = &wgl_endOpenGL;
 
 	//enable opengl 3.2 driver in this port
 	OGLLoadEntryPoints_3_2_Func = OGLLoadEntryPoints_3_2;
@@ -1943,10 +1928,9 @@ int _main()
 	LoadWinPCap(isPCapSupported);
 
 	driver = new WinDriver();
-	WinGPUEvent = new GPUEventHandlerWindows;
+	WinGPUEvent = new Win32GPUEventHandler;
 
 	InitializeCriticalSection(&win_execute_sync);
-	InitializeCriticalSection(&win_backbuffer_sync);
 	InitializeCriticalSection(&display_invoke_handler_cs);
 	display_invoke_ready_event = CreateEvent(NULL, TRUE, FALSE, NULL);
 	display_invoke_done_event = CreateEvent(NULL, FALSE, FALSE, NULL);
@@ -1954,9 +1938,6 @@ int _main()
 	display_done_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 
 //	struct configured_features my_config;
-
-	oglrender_init = windows_opengl_init;
-
 
 	//try and detect this for users who don't specify it on the commandline
 	//(can't say I really blame them)
@@ -1978,7 +1959,7 @@ int _main()
 	CommonSettings.backupSave = GetPrivateProfileBool("General", "backupSave", false, IniName);
 
 	ColorCtrl_Register();
-	if (!RegWndClass("DeSmuME", WindowProcedure, CS_DBLCLKS, LoadIcon(hAppInst, MAKEINTRESOURCE(ICONDESMUME))))
+	if (!RegWndClass(L"DeSmuME", WindowProcedure, CS_DBLCLKS, LoadIcon(hAppInst, MAKEINTRESOURCE(ICONDESMUME))))
 	{
 		MessageBox(NULL, "Error registering windows class", DESMUME_NAME, MB_OK);
 		exit(-1);
@@ -1990,7 +1971,9 @@ int _main()
 	if(GetPrivateProfileBool("Display", "Show Menu In Fullscreen Mode", false, IniName)) style |= DWS_FS_MENU;
 	if (GetPrivateProfileBool("Display", "Non-exclusive Fullscreen Mode", false, IniName)) style |= DWS_FS_WINDOW;
 	
-	gldisplay.filter = GetPrivateProfileBool("Video","Display Method Filter", false, IniName);
+	bool useOutputFilter = GetPrivateProfileBool("Video","Display Method Filter", false, IniName);
+	gldisplay.setUseOutputFilter(useOutputFilter);
+
 	if(GetPrivateProfileBool("Video","VSync", false, IniName))
 		style |= DWS_VSYNC;
 	displayMethod = GetPrivateProfileInt("Video","Display Method", DISPMETHOD_DDRAW_HW, IniName);
@@ -2023,7 +2006,7 @@ int _main()
 	CommonSettings.hud.ShowMicrophone = GetPrivateProfileBool("Display","Display Microphone", false, IniName);
 	CommonSettings.hud.ShowRTC = GetPrivateProfileBool("Display","Display RTC", false, IniName);
 
-	CommonSettings.micMode = (TCommonSettings::MicMode)GetPrivateProfileInt("MicSettings", "MicMode", (int)TCommonSettings::InternalNoise, IniName);
+	CommonSettings.micMode = (MicMode)GetPrivateProfileInt("MicSettings", "MicMode", (int)MicMode_InternalNoise, IniName);
 	GetPrivateProfileString("MicSettings", "MicSampleFile", "micsample.raw", MicSampleName, MAX_PATH, IniName);
 	RefreshMicSettings();
 	
@@ -2114,14 +2097,48 @@ int _main()
 	if(CommonSettings.single_core())
 		SetProcessAffinityMask(GetCurrentProcess(),1);
 
-	MainWindow = new WINCLASS("DeSmuME", hAppInst);
-	if (!MainWindow->create((char*)EMU_DESMUME_NAME_AND_VERSION(), WndX, WndY, video.width,video.height+video.screengap,
+	wchar_t boffo[256];
+	const char* emu_desmume_name_and_version = EMU_DESMUME_NAME_AND_VERSION();
+	size_t len = strlen(emu_desmume_name_and_version);
+	for(int i=0;i<len;i++)
+		boffo[i] = emu_desmume_name_and_version[i];
+	boffo[len] = 0;
+
+	osd = new OSDCLASS(-1);
+
+	NDS_Init();
+	GPU->SetEventHandler(WinGPUEvent);
+	video.SetPrescale(1, 1);
+	SetDisplayNeedsBufferUpdates();
+
+	MainWindow = new WINCLASS(L"DeSmuME", hAppInst);
+	if (!MainWindow->createW(boffo, WndX, WndY, video.width,video.height+video.screengap,
 		WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 
 		NULL))
 	{
 		MessageBox(NULL, "Error creating main window", DESMUME_NAME, MB_OK);
 		delete MainWindow;
 		exit(-1);
+	}
+
+	switch (displayMethod)
+	{
+		case DISPMETHOD_OPENGL:
+			break;
+
+		case DISPMETHOD_DDRAW_HW:
+		case DISPMETHOD_DDRAW_SW:
+		default:
+		{
+			HWND hwnd = MainWindow->getHWnd();
+			ddraw.systemMemory = (displayMethod != DISPMETHOD_DDRAW_HW);
+			u32 res = ddraw.create(hwnd);
+			if (res != 0)
+			{
+				MessageBox(hwnd, DDerrors[res], EMU_DESMUME_NAME_AND_VERSION(), MB_OK | MB_ICONERROR);
+			}
+			break;
+		}
 	}
 
 	//disable wacky stylus stuff
@@ -2191,6 +2208,9 @@ int _main()
 	win32_CFlash_cfgFileName = GetPrivateProfileStdString("Slot2.CFlash", "filename", "");
 	win32_GBA_cfgRomPath = GetPrivateProfileStdString("Slot2.GBAgame", "filename", "");
 
+	slot2_HCV1000_barcode = GetPrivateProfileStdString("Slot2.HCV1000", "barcode", "").substr(0, 16);
+	HCV1000_setBarcode(slot2_HCV1000_barcode);
+
 	cmdline.process_addonCommands();
 	WIN_InstallCFlash();
 	WIN_InstallGBACartridge();
@@ -2251,6 +2271,8 @@ int _main()
 			break;
 		case NDS_SLOT2_PASSME:
 			break;
+		case NDS_SLOT2_HCV1000:
+			break;
 		default:
 			slot2_device_type = NDS_SLOT2_NONE;
 			break;
@@ -2261,14 +2283,9 @@ int _main()
 	Guitar.Enabled	= (slot2_device_type == NDS_SLOT2_GUITARGRIP)?true:false;
 	Piano.Enabled	= (slot2_device_type == NDS_SLOT2_EASYPIANO)?true:false;
 	Paddle.Enabled	= (slot2_device_type == NDS_SLOT2_PADDLE)?true:false;
+	HCV1000.Enabled = (slot2_device_type == NDS_SLOT2_HCV1000)?true:false;
 
 	CommonSettings.WifiBridgeDeviceID = GetPrivateProfileInt("Wifi", "BridgeAdapter", 0, IniName);
-
-	osd = new OSDCLASS(-1);
-
-	NDS_Init();
-
-	GPU->SetEventHandler(WinGPUEvent);
 
 	WinPCapInterface *winpcapInterface = (isPCapSupported) ? new WinPCapInterface : NULL;
 	wifiHandler->SetPCapInterface(winpcapInterface);
@@ -2287,8 +2304,7 @@ int _main()
 	
 	CommonSettings.GFX3D_Renderer_TextureScalingFactor = (cmdline.texture_upscale != -1) ? cmdline.texture_upscale : GetValid3DIntSetting("TextureScalingFactor", 1, possibleTexScale, 3);
 	int newPrescaleHD = (cmdline.gpu_resolution_multiplier != -1) ? cmdline.gpu_resolution_multiplier : GetPrivateProfileInt("3D", "PrescaleHD", 1, IniName);
-	video.SetPrescale(newPrescaleHD, 1);
-	GPU->SetCustomFramebufferSize(640 * video.prescaleHD, 360 * video.prescaleHD);
+	WinGPUEvent->SetFramebufferDimensionsByScaleFactorInteger(newPrescaleHD);
 	SyncGpuBpp();
 	GPU->ClearWithColor(0xFFFFFF);
 
@@ -2433,42 +2449,9 @@ int _main()
 	CommonSettings.UseExtFirmwareSettings = GetPrivateProfileBool("Firmware", "UseExtFirmwareSettings", false, IniName);
 	GetPrivateProfileString("Firmware", "FirmwareFile", "firmware.bin", CommonSettings.ExtFirmwarePath, 256, IniName);
 	CommonSettings.BootFromFirmware = GetPrivateProfileBool("Firmware", "BootFromFirmware", false, IniName);
-
-	video.setfilter(GetPrivateProfileInt("Video", "Filter", video.NONE, IniName));
-	FilterUpdate(MainWindow->getHWnd(),false);
 	
-	// Generate the unique MAC address.
-	{
-		// Get the host's IP4 address.
-		char hostname[256];
-		if (gethostname(hostname, 256) != 0)
-			strncpy(hostname, "127.0.0.1", 256);
-		
-		hostent *he = gethostbyname(hostname);
-		u32 ipaddr;
-		if (he == NULL || he->h_addr_list[0] == NULL)
-			ipaddr = 0x0100007F; // 127.0.0.1
-		else
-			ipaddr = *(u32 *)he->h_addr_list[0];
-		
-		u32 hash = (u32)GetCurrentProcessId();
-		
-		while ((hash & 0xFF000000) == 0)
-		{
-			hash <<= 1;
-		}
-		
-		hash >>= 1;
-		hash += ipaddr >> 8;
-		hash &= 0x00FFFFFF;
-		
-		CommonSettings.fwConfig.MACAddress[0] = 0x00;
-		CommonSettings.fwConfig.MACAddress[1] = 0x09;
-		CommonSettings.fwConfig.MACAddress[2] = 0xBF;
-		CommonSettings.fwConfig.MACAddress[3] = hash >> 16;
-		CommonSettings.fwConfig.MACAddress[4] = (hash >> 8) & 0xFF;
-		CommonSettings.fwConfig.MACAddress[5] = hash & 0xFF;
-	}
+	UINT magFilterID = GetPrivateProfileInt("Video", "Filter", video.NONE, IniName);
+	SetWindowMagnificationFilter(MainWindow->getHWnd(), (int)magFilterID, false);
 	
 	// Read the firmware settings from the init file
 	CommonSettings.fwConfig.favoriteColor = GetPrivateProfileInt("Firmware","favColor", 10, IniName);
@@ -2500,6 +2483,9 @@ int _main()
 		for ( char_index = 0; char_index < CommonSettings.fwConfig.messageLength; char_index++) {
 			CommonSettings.fwConfig.message[char_index] = temp_str[char_index];
 		}
+
+		GetPrivateProfileString("Firmware", "macAddress", defaultMacAddressStr, temp_str, 13, IniName);
+		NDS_SetFirmwareMACAddressFromStr(CommonSettings.fwConfig, temp_str);
 	}
 
 	if (cmdline.nds_file != "")
@@ -2591,7 +2577,7 @@ int _main()
 
 	ddraw.release();
 
-	UnregWndClass("DeSmuME");
+	UnregWndClass(L"DeSmuME");
 
 	return 0;
 }
@@ -2679,70 +2665,6 @@ int GetValid3DIntSetting(char *settingName, const int defVal, const int arrName[
 	return defVal;
 }
 
-void UpdateScreenRects()
-{
-	if (video.layout == 1)
-	{
-		// Main screen
-		MainScreenSrcRect.left = 0;
-		MainScreenSrcRect.top = 0;
-		MainScreenSrcRect.right = video.width;
-		MainScreenSrcRect.bottom = video.height/2;
-
-		// Sub screen
-		SubScreenSrcRect.left = 0;
-		SubScreenSrcRect.top = video.height/2;
-		SubScreenSrcRect.right = video.width;
-		SubScreenSrcRect.bottom = video.height;
-	}
-	else
-	if (video.layout == 2)
-	{
-		// Main screen
-		MainScreenSrcRect.left = 0;
-		MainScreenSrcRect.top = 0;
-		MainScreenSrcRect.right = video.width;
-		MainScreenSrcRect.bottom = video.height/2;
-
-		// Sub screen
-		SubScreenSrcRect.left = 0;
-		SubScreenSrcRect.top = video.height/2;
-		SubScreenSrcRect.right = video.width;
-		SubScreenSrcRect.bottom = video.height;
-	}
-	else
-	{
-		if((video.rotation == 90) || (video.rotation == 270))
-		{
-			// Main screen
-			MainScreenSrcRect.left = 0;
-			MainScreenSrcRect.top = 0;
-			MainScreenSrcRect.right = video.height/2;
-			MainScreenSrcRect.bottom = video.width;
-
-			// Sub screen
-			SubScreenSrcRect.left = video.height/2;
-			SubScreenSrcRect.top = 0;
-			SubScreenSrcRect.right = video.height;
-			SubScreenSrcRect.bottom = video.width;
-		}
-		else
-		{
-			// Main screen
-			MainScreenSrcRect.left = 0;
-			MainScreenSrcRect.top = 0;
-			MainScreenSrcRect.right = video.width;
-			MainScreenSrcRect.bottom = video.height/2;
-
-			// Sub screen
-			SubScreenSrcRect.left = 0;
-			SubScreenSrcRect.top = video.height/2;
-			SubScreenSrcRect.right = video.width;
-			SubScreenSrcRect.bottom = video.height;
-		}
-	}
-}
-
 // re-run the aspect ratio calculations if enabled
 void FixAspectRatio()
 {
@@ -2804,7 +2726,6 @@ void SetRotate(HWND hwnd, int rot, bool user)
 	if (maximized)
 		RestoreWindow(hwnd);
 	{
-	Lock lock (win_backbuffer_sync);
 
 	RECT rc;
 	int oldrot = video.rotation;
@@ -2979,7 +2900,7 @@ void AviRecordTo()
 
 		dir = Path::GetFileDirectoryPath(outFilename);
 		path.setpath(path.AVI_FILES, dir);
-		WritePrivateProfileString(SECTION, AVIKEY, dir.c_str(), IniName);
+		WritePrivateProfileStringW(LSECTION, AVIKEY, mbstowcs(dir).c_str(), IniNameW);
 	}
 
 	NDS_UnPause();
@@ -2992,25 +2913,33 @@ void WavEnd()
 	NDS_UnPause();
 }
 
-void UpdateTitle(const char* currTitle)
+void UpdateTitle()
 {
+	const wchar_t* currTitle = nullptr;
+	wchar_t boffo[256];
+	const char* emu_desmume_name_and_version = EMU_DESMUME_NAME_AND_VERSION();
+	size_t len = strlen(emu_desmume_name_and_version);
+	for(int i=0;i<len;i++)
+		boffo[i] = emu_desmume_name_and_version[i];
+	boffo[len] = 0;
+
 	if (gameInfo.hasRomBanner())
 	{
 		if (currTitle == nullptr) {
-			currTitle = EMU_DESMUME_NAME_AND_VERSION();
+			currTitle = boffo;
 		}
 
-		char newTitle[512];
-		char gameTitle[128];
+		wchar_t newTitle[512];
+		wchar_t gameTitle[128];
 
-		strcpy(newTitle, currTitle);
+		wcscpy(newTitle, currTitle);
 
-		int newLength = strlen(newTitle);
+		int newLength = wcslen(newTitle);
 
 		const RomBanner& banner = gameInfo.getRomBanner();
-		sprintf(gameTitle, " | %ws", banner.titles[CommonSettings.fwConfig.language]);
+		swprintf(gameTitle, L" | %s", (const wchar_t*)banner.titles[CommonSettings.fwConfig.language]);
 
-		int index = 0, gameLength = strlen(gameTitle);
+		int index = 0, gameLength = wcslen(gameTitle);
 		for (int i = 0; i < gameLength; i++)
 		{
 			if (gameTitle[i] == '\n')
@@ -3023,12 +2952,12 @@ void UpdateTitle(const char* currTitle)
 		if (index != 0)
 		{
 			gameTitle[index] = '\0';
-			if (newLength + gameLength < 512) strcat(newTitle + newLength, gameTitle); 
+			if (newLength + gameLength < 512) wcscat(newTitle + newLength, gameTitle); 
 		}
 
 		newTitle[511] = '\0'; // Stay safe
 
-		SetWindowText(MainWindow->getHWnd(), newTitle);
+		SetWindowTextW(MainWindow->getHWnd(), newTitle);
 	}
 }
 
@@ -3097,7 +3026,7 @@ void WavRecordTo(int wavmode)
 
 		dir = Path::GetFileDirectoryPath(outFilename);
 		path.setpath(path.AVI_FILES, dir);
-		WritePrivateProfileString(SECTION, AVIKEY, dir.c_str(), IniName);
+		WritePrivateProfileStringW(LSECTION, AVIKEY, mbstowcs(dir).c_str(), IniNameW);
 	}
 
 	NDS_UnPause();
@@ -3197,14 +3126,14 @@ LRESULT OpenFile()
 
 	ofn.lpstrFilter = 
 		L"All Usable Files (*.nds, *.ds.gba, *.srl, *.zip, *.7z, *.rar, *.gz)\0*.nds;*.ds.gba;*.srl;*.zip;*.7z;*.rar;*.gz\0"
-		"NDS ROM file (*.nds,*.srl)\0*.nds;*.srl\0"
-		"NDS/GBA ROM File (*.ds.gba)\0*.ds.gba\0"
-		"Zipped NDS ROM file (*.zip)\0*.zip\0"
-		"7Zipped NDS ROM file (*.7z)\0*.7z\0"
-		"RARed NDS ROM file (*.rar)\0*.rar\0"
-		"GZipped NDS ROM file (*.gz)\0*.gz\0"
-		"Any file (*.*)\0*.*\0"
-		"\0"
+		L"NDS ROM file (*.nds,*.srl)\0*.nds;*.srl\0"
+		L"NDS/GBA ROM File (*.ds.gba)\0*.ds.gba\0"
+		L"Zipped NDS ROM file (*.zip)\0*.zip\0"
+		L"7Zipped NDS ROM file (*.7z)\0*.7z\0"
+		L"RARed NDS ROM file (*.rar)\0*.rar\0"
+		L"GZipped NDS ROM file (*.gz)\0*.gz\0"
+		L"Any file (*.*)\0*.*\0"
+		L"\0"
 		; //gzip doesnt actually work right now
 
 	ofn.nFilterIndex = 1;
@@ -3226,7 +3155,7 @@ LRESULT OpenFile()
 		{
 			std::string dir = Path::GetFileDirectoryPath(wcstombs(filename));
 			path.setpath(path.ROMS, dir);
-			WritePrivateProfileString(SECTION, ROMKEY, dir.c_str(), IniName);
+			WritePrivateProfileStringW(LSECTION, ROMKEY, mbstowcs(dir).c_str(), IniNameW);
 		}
 	}
 
@@ -3469,7 +3398,7 @@ void ScreenshotToClipboard(bool extraInfo)
 	else
 	{
 		u32* swapbuf = (u32*)malloc_alignedPage(width*height * 4);
-		ColorspaceConvertBuffer888XTo8888Opaque<true, false>((const u32*)dispInfo.masterCustomBuffer, swapbuf, width * height);
+		ColorspaceConvertBuffer888xTo8888Opaque<true, false>((const u32*)dispInfo.masterCustomBuffer, swapbuf, width * height);
 
 		SetDIBitsToDevice(hMemDC, 0, 0, width, height, 0, 0, 0, height, swapbuf, (BITMAPINFO*)&bmi, DIB_RGB_COLORS);
 
@@ -3584,8 +3513,11 @@ void RunConfig(CONFIGSCREEN which)
 		NDS_UnPause();
 }
 
-void FilterUpdate(HWND hwnd, bool user)
+void SetWindowMagnificationFilter(HWND hwnd, int filterID, bool user)
 {
+	video.setfilter(filterID);
+	SetDisplayNeedsBufferUpdates();
+
 	u32 style = GetStyle();
 	bool maximized = IsZoomed(hwnd) || fsWindow;
 	if (maximized)
@@ -3852,7 +3784,7 @@ LRESULT CALLBACK WindowProcedure (HWND hwnd, UINT message, WPARAM wParam, LPARAM
 			MainWindow->checkMenu(ID_DISPLAYMETHOD_DIRECTDRAWHW, displayMethod == DISPMETHOD_DDRAW_HW);
 			MainWindow->checkMenu(ID_DISPLAYMETHOD_DIRECTDRAWSW, displayMethod == DISPMETHOD_DDRAW_SW);
 			MainWindow->checkMenu(ID_DISPLAYMETHOD_OPENGL, displayMethod == DISPMETHOD_OPENGL);
-			MainWindow->checkMenu(ID_DISPLAYMETHOD_FILTER, gldisplay.filter);
+			MainWindow->checkMenu(ID_DISPLAYMETHOD_FILTER, gldisplay.useOutputFilter());
 
 			MainWindow->checkMenu(IDC_BACKGROUNDPAUSE, lostFocusPause);
 			MainWindow->checkMenu(IDC_BACKGROUNDINPUT, allowBackgroundInput);
@@ -3988,6 +3920,8 @@ LRESULT CALLBACK WindowProcedure (HWND hwnd, UINT message, WPARAM wParam, LPARAM
 				NDS_UnPause();
 			delete MainWindowToolbar;
 			KillTimer(hwnd, autoHideCursorTimer);
+			if(HudEditorMode)
+				osd->SaveHudEditor();
 			return 0;
 		}
 	case WM_TIMER:
@@ -4030,10 +3964,6 @@ LRESULT CALLBACK WindowProcedure (HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
 	case WM_SIZING:
 		{
-			{
-				Lock lock(win_backbuffer_sync);
-				backbuffer_invalidate = true;
-			}
 			bool fullscreen = false;
 
 			InvalidateRect(hwnd, NULL, FALSE); 
@@ -4163,6 +4093,10 @@ LRESULT CALLBACK WindowProcedure (HWND hwnd, UINT message, WPARAM wParam, LPARAM
 	case WM_KEYDOWN:
 		//MainWindowToolbar->Show(false);
 		input_acquire();
+		if ((emu_paused || !execute || !romloaded) && (HudEditorMode || CommonSettings.hud.ShowInputDisplay || CommonSettings.hud.ShowGraphicalInputDisplay))
+		{
+			Display();
+		}
 		if(wParam != VK_PAUSE)
 			break;
 	
@@ -4220,6 +4154,10 @@ DOKEYDOWN:
 			}
 		}
 		input_acquire();
+		if ((emu_paused || !execute || !romloaded) && (HudEditorMode || CommonSettings.hud.ShowInputDisplay || CommonSettings.hud.ShowGraphicalInputDisplay))
+		{
+			Display();
+		}
 		if(wParam != VK_PAUSE)
 			break;
 	case WM_SYSKEYUP:
@@ -4234,10 +4172,6 @@ DOKEYDOWN:
 		break;
 
 	case WM_SIZE:
-		{
-			Lock lock(win_backbuffer_sync);
-			backbuffer_invalidate = true;
-		}
 		switch(wParam)
 		{
 		case SIZE_MINIMIZED:
@@ -4286,7 +4220,7 @@ DOKEYDOWN:
 				
 				UpdateWndRects(hwnd);
 				MainWindowToolbar->OnSize();
-				SetEvent(display_wakeup_event);
+				Display();
 			}
 			break;
 		}
@@ -4300,16 +4234,12 @@ DOKEYDOWN:
 
 			if(!romloaded)
 			{
-				//ugh, dont do this when creating the window. in case we're using ddraw display method, ddraw wont be setup yet
-				if(ddraw.handle)
-					Display();
+				Display();
 			}
 			else
 			{
 				if(CommonSettings.single_core())
 				{
-					const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
-					video.srcBuffer = (u8*)dispInfo.masterCustomBuffer;
 					DoDisplay();
 				}
 			}
@@ -4454,7 +4384,8 @@ DOKEYDOWN:
 			if(HudEditorMode)
 			{
 				ToDSScreenRelativeCoords(x,y,0);
-				EditHud(x,y, &Hud);
+				EditHud(x * AGG_HUD_WIDTH / GPU_FRAMEBUFFER_NATIVE_WIDTH,
+				        y * AGG_HUD_HEIGHT / GPU_FRAMEBUFFER_NATIVE_HEIGHT, &Hud);
 			}
 			else
 			{
@@ -4494,6 +4425,11 @@ DOKEYDOWN:
 				else
 					NDS_setTouchPos(x, y);
 
+				if ((emu_paused || !execute || !romloaded) && (HudEditorMode || CommonSettings.hud.ShowInputDisplay || CommonSettings.hud.ShowGraphicalInputDisplay))
+				{
+					Display();
+				}
+
 				winLastTouch.x = x;
 				winLastTouch.y = y;
 				userTouchesScreen = true;
@@ -4507,7 +4443,14 @@ DOKEYDOWN:
 			HudClickRelease(&Hud);
 		}
 		if (!StylusAutoHoldPressed)
+		{
 			NDS_releaseTouch();
+
+			if ((emu_paused || !execute || !romloaded) && (HudEditorMode || CommonSettings.hud.ShowInputDisplay || CommonSettings.hud.ShowGraphicalInputDisplay))
+			{
+				Display();
+			}
+		}
 		userTouchesScreen = false;
 		return 0;
 
@@ -4521,7 +4464,14 @@ DOKEYDOWN:
 		ReleaseCapture();
 		HudClickRelease(&Hud);
 		if (!StylusAutoHoldPressed)
+		{
 			NDS_releaseTouch();
+
+			if ((emu_paused || !execute || !romloaded) && (HudEditorMode || CommonSettings.hud.ShowInputDisplay || CommonSettings.hud.ShowGraphicalInputDisplay))
+			{
+				Display();
+			}
+		}
 		userTouchesScreen = false;
 		return 0;
 
@@ -4634,216 +4584,128 @@ DOKEYDOWN:
 			break;
 #endif
 		case IDM_RENDER_NORMAL:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.NONE);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.NONE);
 			break;
 		case IDM_RENDER_LQ2X:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.LQ2X);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.LQ2X);
 			break;
 		case IDM_RENDER_LQ2XS:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.LQ2XS);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.LQ2XS);
 			break;
 		case IDM_RENDER_HQ2X:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.HQ2X);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.HQ2X);
 			break;
 		case IDM_RENDER_HQ4X:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.HQ4X);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.HQ4X);
 			break;
 		case IDM_RENDER_HQ2XS:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.HQ2XS);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.HQ2XS);
 			break;
 		case IDM_RENDER_2XSAI:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video._2XSAI);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video._2XSAI);
 			break;
 		case IDM_RENDER_SUPER2XSAI:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.SUPER2XSAI);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.SUPER2XSAI);
 			break;
 		case IDM_RENDER_SUPEREAGLE:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.SUPEREAGLE);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.SUPEREAGLE);
 			break;
 		case IDM_RENDER_SCANLINE:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.SCANLINE);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.SCANLINE);
 			break;
 		case IDM_RENDER_BILINEAR:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.BILINEAR);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.BILINEAR);
 			break;
 		case IDM_RENDER_NEAREST2X:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.NEAREST2X);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.NEAREST2X);
 			break;
 		case IDM_RENDER_EPX:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.EPX);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.EPX);
 			break;
 		case IDM_RENDER_EPXPLUS:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.EPXPLUS);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.EPXPLUS);
 			break;
 		case IDM_RENDER_EPX1POINT5:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.EPX1POINT5);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.EPX1POINT5);
 			break;
 		case IDM_RENDER_EPXPLUS1POINT5:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.EPXPLUS1POINT5);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.EPXPLUS1POINT5);
 			break;
 		case IDM_RENDER_NEAREST1POINT5:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.NEAREST1POINT5);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.NEAREST1POINT5);
 			break;
 		case IDM_RENDER_NEARESTPLUS1POINT5:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video.NEARESTPLUS1POINT5);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video.NEARESTPLUS1POINT5);
 			break;
 		case IDM_RENDER_2XBRZ:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video._2XBRZ);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video._2XBRZ);
 			break;
 		case IDM_RENDER_3XBRZ:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video._3XBRZ);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video._3XBRZ);
 			break;
 		case IDM_RENDER_4XBRZ:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video._4XBRZ);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video._4XBRZ);
 			break;
 		case IDM_RENDER_5XBRZ:
-			{
-				Lock lock (win_backbuffer_sync);
-				video.setfilter(video._5XBRZ);
-				FilterUpdate(hwnd);
-			}
+			SetWindowMagnificationFilter(hwnd, video._5XBRZ);
 			break;
 
 		case IDM_STATE_LOAD:
 			{
-				OPENFILENAME ofn;
+				OPENFILENAMEW ofn;
 				NDS_Pause();
 				ZeroMemory(&ofn, sizeof(ofn));
 				ofn.lStructSize = sizeof(ofn);
 				ofn.hwndOwner = hwnd;
-				ofn.lpstrFilter = "DeSmuME Savestate (*.dst or *.ds#)\0*.dst;*.ds0*;*.ds1*;*.ds2*;*.ds3*;*.ds4*;*.ds5*;*.ds6*;*.ds7*;*.ds8*;*.ds9*;*.ds-*\0DeSmuME Savestate (*.dst only)\0*.dst\0All files (*.*)\0*.*\0\0";
+				ofn.lpstrFilter = L"DeSmuME Savestate (*.dst or *.ds#)\0*.dst;*.ds0*;*.ds1*;*.ds2*;*.ds3*;*.ds4*;*.ds5*;*.ds6*;*.ds7*;*.ds8*;*.ds9*;*.ds-*\0DeSmuME Savestate (*.dst only)\0*.dst\0All files (*.*)\0*.*\0\0";
 				ofn.nFilterIndex = 1;
 				ofn.lpstrFile =  SavName;
 				ofn.nMaxFile = MAX_PATH;
-				ofn.lpstrDefExt = "dst";
+				ofn.lpstrDefExt = L"dst";
 				ofn.Flags = OFN_HIDEREADONLY | OFN_FILEMUSTEXIST;
-				std::string dir = path.getpath(path.STATES);
+				std::wstring dir = mbstowcs(path.getpath(path.STATES));
 				ofn.lpstrInitialDir = dir.c_str();
 
-				if(!GetOpenFileName(&ofn))
+				if(!GetOpenFileNameW(&ofn))
 				{
 					NDS_UnPause();
 					return 0;
 				}
 
-				dir = Path::GetFileDirectoryPath(SavName);
-				path.setpath(path.STATES, dir);
-				WritePrivateProfileString(SECTION, STATEKEY, dir.c_str(), IniName);
+				std::string utf8dir = Path::GetFileDirectoryPath(wcstombs(SavName));
+				path.setpath(path.STATES, utf8dir);
+				WritePrivateProfileStringW(LSECTION, STATEKEY, mbstowcs(utf8dir).c_str(), IniNameW);
 
-				savestate_load(SavName);
+				savestate_load(wcstombs(SavName).c_str());
 				UpdateToolWindows();
 				NDS_UnPause();
 			}
 			return 0;
 		case IDM_STATE_SAVE:
 			{
-				OPENFILENAME ofn;
+				OPENFILENAMEW ofn;
 				bool unpause = NDS_Pause();
 				ZeroMemory(&ofn, sizeof(ofn));
 				ofn.lStructSize = sizeof(ofn);
 				ofn.hwndOwner = hwnd;
-				ofn.lpstrFilter = "DeSmuME Savestate (*.dst or *.ds#)\0*.dst;*.ds0*;*.ds1*;*.ds2*;*.ds3*;*.ds4*;*.ds5*;*.ds6*;*.ds7*;*.ds8*;*.ds9*;*.ds-*\0DeSmuME Savestate (*.dst only)\0*.dst\0All files (*.*)\0*.*\0\0";
+				ofn.lpstrFilter = L"DeSmuME Savestate (*.dst or *.ds#)\0*.dst;*.ds0*;*.ds1*;*.ds2*;*.ds3*;*.ds4*;*.ds5*;*.ds6*;*.ds7*;*.ds8*;*.ds9*;*.ds-*\0DeSmuME Savestate (*.dst only)\0*.dst\0All files (*.*)\0*.*\0\0";
 				ofn.nFilterIndex = 1;
 				ofn.lpstrFile =  SavName;
 				ofn.nMaxFile = MAX_PATH;
-				ofn.lpstrDefExt = "dst";
+				ofn.lpstrDefExt = L"dst";
 				ofn.Flags = OFN_NOREADONLYRETURN | OFN_PATHMUSTEXIST;
-				std::string dir = path.getpath(path.STATES);
+				std::wstring dir = mbstowcs(path.getpath(path.STATES));
 				ofn.lpstrInitialDir = dir.c_str();
 
-				if(GetSaveFileName(&ofn))
+				if(GetSaveFileNameW(&ofn))
 				{
-					savestate_save(SavName);
+					savestate_save(wcstombs(SavName).c_str());
 					LoadSaveStateInfo();
 				}
 
-				dir = Path::GetFileDirectoryPath(SavName);
-				path.setpath(path.STATES, dir);
-				WritePrivateProfileString(SECTION, STATEKEY, dir.c_str(), IniName);
+				std::string utf8dir = Path::GetFileDirectoryPath(wcstombs(SavName));
+				path.setpath(path.STATES, utf8dir);
+				WritePrivateProfileStringW(LSECTION, STATEKEY, mbstowcs(utf8dir).c_str(), IniNameW);
 
 				if(unpause) NDS_UnPause();
 				return 0;
@@ -4991,7 +4853,7 @@ DOKEYDOWN:
 			return 0;
 		case IDM_IOREG:
 			//ViewRegisters->open();
-			if (!RegWndClass("DeSmuME_IORegView", IORegView_Proc, CS_DBLCLKS, LoadIcon(hAppInst, MAKEINTRESOURCE(ICONDESMUME)), sizeof(CIORegView*)))
+			if (!RegWndClass(L"DeSmuME_IORegView", IORegView_Proc, CS_DBLCLKS, LoadIcon(hAppInst, MAKEINTRESOURCE(ICONDESMUME)), sizeof(CIORegView*)))
 				return 0;
 
 			OpenToolWindow(new CIORegView());
@@ -4999,7 +4861,7 @@ DOKEYDOWN:
 		case IDM_MEMORY:
 			//if(!MemView_IsOpened(ARMCPU_ARM9)) MemView_DlgOpen(HWND_DESKTOP, "ARM9 memory", ARMCPU_ARM9);
 			//if(!MemView_IsOpened(ARMCPU_ARM7)) MemView_DlgOpen(HWND_DESKTOP, "ARM7 memory", ARMCPU_ARM7);
-			if (!RegWndClass("MemView_ViewBox", MemView_ViewBoxProc, 0, sizeof(CMemView*)))
+			if (!RegWndClass(L"MemView_ViewBox", MemView_ViewBoxProc, 0, sizeof(CMemView*)))
 				return 0;
 
 			OpenToolWindow(new CMemView());
@@ -5132,52 +4994,102 @@ DOKEYDOWN:
 			return 0;
 
 		case ID_VIEW_FRAMECOUNTER:
+		{
 			CommonSettings.hud.FrameCounterDisplay ^= true;
 			WritePrivateProfileBool("Display", "FrameCounter", CommonSettings.hud.FrameCounterDisplay, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYFPS:
+		{
 			CommonSettings.hud.FpsDisplay ^= true;
 			WritePrivateProfileBool("Display", "Display Fps", CommonSettings.hud.FpsDisplay, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYINPUT:
+		{
 			CommonSettings.hud.ShowInputDisplay ^= true;
 			WritePrivateProfileBool("Display", "Display Input", CommonSettings.hud.ShowInputDisplay, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYGRAPHICALINPUT:
+		{
 			CommonSettings.hud.ShowGraphicalInputDisplay ^= true;
 			WritePrivateProfileBool("Display", "Display Graphical Input", CommonSettings.hud.ShowGraphicalInputDisplay, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYLAG:
+		{
 			CommonSettings.hud.ShowLagFrameCounter ^= true;
 			WritePrivateProfileBool("Display", "Display Lag Counter", CommonSettings.hud.ShowLagFrameCounter, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYRTC:
+		{
 			CommonSettings.hud.ShowRTC ^= true;
 			WritePrivateProfileBool("Display", "Display RTC", CommonSettings.hud.ShowRTC, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_HUDEDITOR:
+		{
 			HudEditorMode ^= true;
 			osd->clear();
 			osd->border(HudEditorMode);
+			if (!HudEditorMode)
+				osd->SaveHudEditor();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_VIEW_DISPLAYMICROPHONE:
+		{
 			CommonSettings.hud.ShowMicrophone ^= true;
 			WritePrivateProfileBool("Display", "Display Microphone", CommonSettings.hud.ShowMicrophone, IniName);
 			osd->clear();
+			if (emu_paused || !execute || !romloaded)
+			{
+				Display();
+			}
 			return 0;
+		}
 
 		case ID_RAM_SEARCH:
 			if(!RamSearchHWnd)
@@ -5217,40 +5129,35 @@ DOKEYDOWN:
 			break;
 
 		case ID_DISPLAYMETHOD_DIRECTDRAWHW:
-			{
-				Lock lock (win_backbuffer_sync);
-				displayMethod = DISPMETHOD_DDRAW_HW;
-				ddraw.systemMemory = false;
-				WritePrivateProfileInt("Video","Display Method", DISPMETHOD_DDRAW_HW, IniName);
-				ddraw.createSurfaces(hwnd);
-			}
+			displayMethod = DISPMETHOD_DDRAW_HW;
+			ddraw.systemMemory = false;
+			WritePrivateProfileInt("Video","Display Method", DISPMETHOD_DDRAW_HW, IniName);
+			ddraw.createSurfaces(hwnd);
+			SetDisplayNeedsBufferUpdates();
 			break;
 
 		case ID_DISPLAYMETHOD_DIRECTDRAWSW:
-			{
-				Lock lock (win_backbuffer_sync);
-				displayMethod = DISPMETHOD_DDRAW_SW;
-				ddraw.systemMemory = true;
-				WritePrivateProfileInt("Video","Display Method", DISPMETHOD_DDRAW_SW, IniName);
-				ddraw.createSurfaces(hwnd);
-			}
+			displayMethod = DISPMETHOD_DDRAW_SW;
+			ddraw.systemMemory = true;
+			WritePrivateProfileInt("Video","Display Method", DISPMETHOD_DDRAW_SW, IniName);
+			ddraw.createSurfaces(hwnd);
+			SetDisplayNeedsBufferUpdates();
 			break;
 
 		case ID_DISPLAYMETHOD_OPENGL:
-			{
-				Lock lock (win_backbuffer_sync);
-				displayMethod = DISPMETHOD_OPENGL;
-				WritePrivateProfileInt("Video","Display Method", DISPMETHOD_OPENGL, IniName);
-			}
+			displayMethod = DISPMETHOD_OPENGL;
+			WritePrivateProfileInt("Video","Display Method", DISPMETHOD_OPENGL, IniName);
+			SetDisplayNeedsBufferUpdates();
 			break;
 
 		case ID_DISPLAYMETHOD_FILTER:
-			{
-				Lock lock (win_backbuffer_sync);
-				gldisplay.filter = !gldisplay.filter;
-				WritePrivateProfileInt("Video","Display Method Filter", gldisplay.filter?1:0, IniName);
-			}
+		{
+			bool useOutputFilter = gldisplay.useOutputFilter();
+			useOutputFilter = !useOutputFilter;
+			gldisplay.setUseOutputFilter(useOutputFilter);
+			WritePrivateProfileInt("Video", "Display Method Filter", gldisplay.useOutputFilter() ? 1 : 0, IniName);
 			break;
+		}
 
 		case IDM_RESET:
 			ResetGame();
@@ -5397,7 +5304,7 @@ DOKEYDOWN:
 
 #ifndef BETA_VERSION
 		case IDM_SUBMITBUGREPORT:
-			ShellExecute(NULL, "open", "http://sourceforge.net/p/desmume/bugs/", NULL, NULL, SW_SHOWNORMAL);
+			ShellExecute(NULL, "open", "https://github.com/TASEmulators/desmume/issues/", NULL, NULL, SW_SHOWNORMAL);
 			return 0;
 #endif
 
@@ -5730,46 +5637,22 @@ DOKEYDOWN:
 			}
 			return 0;
 	}
-	return DefWindowProc (hwnd, message, wParam, lParam);
+	return DefWindowProcW (hwnd, message, wParam, lParam);
 }
 
 void Change3DCoreWithFallbackAndSave(int newCore)
 {
 	printf("Attempting change to 3d core to: %s\n",core3DList[newCore]->name);
 
-	if(newCore == GPU3D_OPENGL_OLD)
-		goto TRY_OGL_OLD;
-
-	if(newCore == GPU3D_SWRAST)
-		goto TRY_SWRAST;
-
-	if(newCore == RENDERID_NULL)
+	if (newCore >= 4)
 	{
-		GPU->Change3DRendererByID(RENDERID_NULL);
-		goto DONE;
+		printf("DeSmuME: Invalid 3D renderer chosen; falling back to SoftRasterizer. (core3DList index = %i)\n", newCore);
+		newCore = GPU3D_SWRAST;
 	}
 
-	if(!GPU->Change3DRendererByID(GPU3D_OPENGL_3_2))
-	{
-		printf("falling back to 3d core: %s\n",core3DList[GPU3D_OPENGL_OLD]->name);
-		goto TRY_OGL_OLD;
-	}
-	goto DONE;
+	GPU->Set3DRendererByID(newCore);
 
-TRY_OGL_OLD:
-	if(!GPU->Change3DRendererByID(GPU3D_OPENGL_OLD))
-	{
-		printf("falling back to 3d core: %s\n",core3DList[GPU3D_SWRAST]->name);
-		goto TRY_SWRAST;
-	}
-	goto DONE;
-
-TRY_SWRAST:
-	GPU->Change3DRendererByID(GPU3D_SWRAST);
-	
-DONE:
-	int gpu3dSaveValue = ((cur3DCore != RENDERID_NULL) ? cur3DCore : RENDERID_NULL_SAVED);
-	WritePrivateProfileInt("3D", "Renderer", gpu3dSaveValue, IniName);
+	WritePrivateProfileInt("3D", "Renderer", newCore, IniName);
 }
 
 LRESULT CALLBACK HUDFontSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
@@ -5850,7 +5733,7 @@ LRESULT CALLBACK GFX3DSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 			CheckDlgButton(hw, IDC_DEPTH_L_EQUAL_PF, CommonSettings.OpenGL_Emulation_DepthLEqualPolygonFacing);
 
 			SendDlgItemMessage(hw, IDC_NUD_PRESCALEHD, UDM_SETRANGE, 0, MAKELPARAM(16, 1));
-			SendDlgItemMessage(hw, IDC_NUD_PRESCALEHD, UDM_SETPOS, 0, video.prescaleHD);
+			SendDlgItemMessage(hw, IDC_NUD_PRESCALEHD, UDM_SETPOS, 0, (LPARAM)WinGPUEvent->GetFramebufferDimensionsByScaleFactorInteger());
 
 			// Generate the Color Depth pop-up menu
 			ComboBox_AddString(GetDlgItem(hw, IDC_GPU_COLOR_DEPTH), "15 bit");
@@ -5923,35 +5806,21 @@ LRESULT CALLBACK GFX3DSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 					CommonSettings.OpenGL_Emulation_NDSDepthCalculation = IsDlgCheckboxChecked(hw, IDC_NDS_DEPTH_CALC);
 					CommonSettings.OpenGL_Emulation_DepthLEqualPolygonFacing = IsDlgCheckboxChecked(hw, IDC_DEPTH_L_EQUAL_PF);
 					
-					int newPrescaleHD = video.prescaleHD;
+					int newPrescaleHD = (int)WinGPUEvent->GetFramebufferDimensionsByScaleFactorInteger();
 					LRESULT scaleResult = SendDlgItemMessage(hw, IDC_NUD_PRESCALEHD, UDM_GETPOS, 0, 0);
 					if (HIWORD(scaleResult) == 0)
 					{
 						newPrescaleHD = LOWORD(scaleResult);
 					}
 
-					{
-						Lock lock(win_backbuffer_sync);
-						if(display_mutex) slock_lock(display_mutex);
-						Change3DCoreWithFallbackAndSave(ComboBox_GetCurSel(GetDlgItem(hw, IDC_3DCORE)));
-						if (newPrescaleHD != video.prescaleHD)
-						{
-							video.SetPrescale(newPrescaleHD, 1);
-							GPU->SetCustomFramebufferSize(640 * video.prescaleHD, 360 * video.prescaleHD);
-						}
-						SyncGpuBpp();
-						UpdateScreenRects();
-						if(display_mutex) slock_unlock(display_mutex);
-						// shrink buffer size if necessary
-						const NDSDisplayInfo &displayInfo = GPU->GetDisplayInfo();
-						size_t newBufferSize = displayInfo.customWidth * displayInfo.customHeight * 2 * displayInfo.pixelBytes;
-						if (newBufferSize < video.srcBufferSize) video.srcBufferSize = newBufferSize;
-					}
+					WinGPUEvent->SetFramebufferDimensionsByScaleFactorInteger(newPrescaleHD);
+					Change3DCoreWithFallbackAndSave(ComboBox_GetCurSel(GetDlgItem(hw, IDC_3DCORE)));
+					SyncGpuBpp();
 
 					WritePrivateProfileBool("3D", "HighResolutionInterpolateColor", CommonSettings.GFX3D_HighResolutionInterpolateColor, IniName);
 					WritePrivateProfileBool("3D", "EnableTXTHack", CommonSettings.GFX3D_TXTHack, IniName);
 					WritePrivateProfileBool("3D", "EnableLineHack", CommonSettings.GFX3D_LineHack, IniName);
-					WritePrivateProfileInt ("3D", "PrescaleHD", video.prescaleHD, IniName);
+					WritePrivateProfileInt ("3D", "PrescaleHD", newPrescaleHD, IniName);
 					WritePrivateProfileInt ("3D", "GpuBpp", gpu_bpp, IniName);
 					WritePrivateProfileInt ("3D", "TextureScalingFactor", CommonSettings.GFX3D_Renderer_TextureScalingFactor, IniName);
 					WritePrivateProfileBool("3D", "TextureDeposterize", CommonSettings.GFX3D_Renderer_TextureDeposterize, IniName);
@@ -5972,8 +5841,7 @@ LRESULT CALLBACK GFX3DSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 				return TRUE;
 			case IDC_DEFAULT:
 				{
-					Change3DCoreWithFallbackAndSave(GPU3D_DEFAULT);
-					ComboBox_SetCurSel(GetDlgItem(hw, IDC_3DCORE), cur3DCore);
+					ComboBox_SetCurSel(GetDlgItem(hw, IDC_3DCORE), GPU3D_DEFAULT);
 					//CommonSettings.gfx3d_flushMode = 0;
 					//WritePrivateProfileInt("3D", "AlternateFlush", CommonSettings.gfx3d_flushMode, IniName);
 				}
@@ -6204,7 +6072,7 @@ LRESULT CALLBACK EmulationSettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, L
 					{
 						std::string dir = Path::GetFileDirectoryPath(fileName);
 						path.setpath(path.FIRMWARE, dir);
-						WritePrivateProfileString(SECTION, FIRMWAREKEY, dir.c_str(), IniName);
+						WritePrivateProfileStringW(LSECTION, FIRMWAREKEY, mbstowcs(dir).c_str(), IniNameW);
 
 						HWND cur;
 
@@ -6239,15 +6107,15 @@ LRESULT CALLBACK MicrophoneSettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, 
 		{
 			HWND cur;
 
-			CommonSettings.micMode = (TCommonSettings::MicMode)GetPrivateProfileInt("MicSettings", "MicMode", (int)TCommonSettings::InternalNoise, IniName);
-			CheckDlgButton(hDlg, IDC_USEMICSAMPLE, ((CommonSettings.micMode == TCommonSettings::Sample) ? BST_CHECKED : BST_UNCHECKED));
-			CheckDlgButton(hDlg, IDC_USEMICRAND, ((CommonSettings.micMode == TCommonSettings::Random) ? BST_CHECKED : BST_UNCHECKED));
-			CheckDlgButton(hDlg, IDC_USENOISE, ((CommonSettings.micMode == TCommonSettings::InternalNoise) ? BST_CHECKED : BST_UNCHECKED));
-			CheckDlgButton(hDlg, IDC_USEPHYSICAL, ((CommonSettings.micMode == TCommonSettings::Physical) ? BST_CHECKED : BST_UNCHECKED));
+			CommonSettings.micMode = (MicMode)GetPrivateProfileInt("MicSettings", "MicMode", (int)MicMode_InternalNoise, IniName);
+			CheckDlgButton(hDlg, IDC_USEMICSAMPLE, ((CommonSettings.micMode == MicMode_Sample) ? BST_CHECKED : BST_UNCHECKED));
+			CheckDlgButton(hDlg, IDC_USEMICRAND, ((CommonSettings.micMode == MicMode_Random) ? BST_CHECKED : BST_UNCHECKED));
+			CheckDlgButton(hDlg, IDC_USENOISE, ((CommonSettings.micMode == MicMode_InternalNoise) ? BST_CHECKED : BST_UNCHECKED));
+			CheckDlgButton(hDlg, IDC_USEPHYSICAL, ((CommonSettings.micMode == MicMode_Physical) ? BST_CHECKED : BST_UNCHECKED));
 			GetPrivateProfileString("MicSettings", "MicSampleFile", "micsample.raw", MicSampleName, MAX_PATH, IniName);
 			SetDlgItemText(hDlg, IDC_MICSAMPLE, MicSampleName);
 
-			if(CommonSettings.micMode != TCommonSettings::Sample)
+			if(CommonSettings.micMode != MicMode_Sample)
 			{
 				cur = GetDlgItem(hDlg, IDC_MICSAMPLE);
 				EnableWindow(cur, FALSE);
@@ -6268,13 +6136,13 @@ LRESULT CALLBACK MicrophoneSettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, 
 					HWND cur;
 
 					if(IsDlgCheckboxChecked(hDlg, IDC_USEMICSAMPLE))
-						CommonSettings.micMode = TCommonSettings::Sample;
+						CommonSettings.micMode = MicMode_Sample;
 					else if(IsDlgCheckboxChecked(hDlg, IDC_USEMICRAND))
-						CommonSettings.micMode = TCommonSettings::Random;
+						CommonSettings.micMode = MicMode_Random;
 					else if(IsDlgCheckboxChecked(hDlg, IDC_USENOISE))
-						CommonSettings.micMode = TCommonSettings::InternalNoise;
+						CommonSettings.micMode = MicMode_InternalNoise;
 					else if(IsDlgCheckboxChecked(hDlg, IDC_USEPHYSICAL))
-						CommonSettings.micMode = TCommonSettings::Physical;
+						CommonSettings.micMode = MicMode_Physical;
 
 					cur = GetDlgItem(hDlg, IDC_MICSAMPLE);
 					GetWindowText(cur, MicSampleName, 256);
@@ -6324,7 +6192,7 @@ LRESULT CALLBACK MicrophoneSettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, 
 					{
 						std::string dir = Path::GetFileDirectoryPath(fileName);
 						path.setpath(path.SOUNDS, dir);
-						WritePrivateProfileString(SECTION, SOUNDKEY, dir.c_str(), IniName);
+						WritePrivateProfileStringW(LSECTION, SOUNDKEY, mbstowcs(dir).c_str(), IniNameW);
 
 						HWND cur;
 
@@ -6520,6 +6388,7 @@ static LRESULT CALLBACK SoundSettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam
 			SendDlgItemMessage(hDlg, IDC_SPU_INTERPOLATION_CB, CB_ADDSTRING, 0, (LPARAM)"None (harsh, most accurate to NDS)");
 			SendDlgItemMessage(hDlg, IDC_SPU_INTERPOLATION_CB, CB_ADDSTRING, 0, (LPARAM)"Linear (smooth, most sound detail loss)");
 			SendDlgItemMessage(hDlg, IDC_SPU_INTERPOLATION_CB, CB_ADDSTRING, 0, (LPARAM)"Cosine (balanced, smooth and accurate)");
+			SendDlgItemMessage(hDlg, IDC_SPU_INTERPOLATION_CB, CB_ADDSTRING, 0, (LPARAM)"Catmull-Rom (smooth and bright)");
 			SendDlgItemMessage(hDlg, IDC_SPU_INTERPOLATION_CB, CB_SETCURSEL, (int)CommonSettings.spuInterpolationMode, 0);
 
 			// Setup Sound Buffer Size Edit Text

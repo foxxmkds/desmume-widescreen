@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2009-2019 DeSmuME team
+	Copyright (C) 2009-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@
 	#include <windows.h>
     #if defined(WIN32_FRONTEND)
         #include <direct.h>
-        #include <MMSystem.h>
+        #include <mmsystem.h>
 
         typedef HMENU PlatformMenu;    // hMenu
         #define MAX_MENU_COUNT (IDC_LUAMENU_RESERVE_END - IDC_LUAMENU_RESERVE_START + 1)
@@ -60,9 +60,11 @@
 #include "movie.h"
 #include "MMU.h"
 #include "GPU.h"
+#include "render3D.h"
 #include "SPU.h"
 #include "saves.h"
 #include "emufile.h"
+#include "types.h"
 
 using namespace std;
 
@@ -187,7 +189,7 @@ static std::map<lua_CFunction, const char*> s_cFuncInfoMap;
 	static const char* name##_args = s_cFuncInfoMap[name] = argstring; \
 	static int name(lua_State* L)
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) || defined(__MINGW32__)
 	#ifndef snprintf
 		#define snprintf _snprintf
 	#endif
@@ -2022,8 +2024,8 @@ DEFINE_LUA_FUNCTION(memory_getregister, "cpu_dot_registername_string")
 					switch(rpm.dataSize)
 					{ default:
 					case 1: lua_pushinteger(L, *(unsigned char*)rpm.pointer); break;
-					case 2: lua_pushinteger(L, *(unsigned short*)rpm.pointer); break;
-					case 4: lua_pushinteger(L, *(unsigned long*)rpm.pointer); break;
+					case 2: lua_pushinteger(L, *(u16*)rpm.pointer); break;
+					case 4: lua_pushinteger(L, *(u32*)rpm.pointer); break;
 					}
 					return 1;
 				}
@@ -2038,7 +2040,7 @@ DEFINE_LUA_FUNCTION(memory_getregister, "cpu_dot_registername_string")
 DEFINE_LUA_FUNCTION(memory_setregister, "cpu_dot_registername_string,value")
 {
 	const char* qualifiedRegisterName = luaL_checkstring(L,1);
-	unsigned long value = (unsigned long)(luaL_checkinteger(L,2));
+	unsigned long value = (u32)(luaL_checkinteger(L,2));
 	lua_settop(L,0);
 	for(int cpu = 0; cpu < sizeof(cpuToRegisterMaps)/sizeof(*cpuToRegisterMaps); cpu++)
 	{
@@ -2055,8 +2057,8 @@ DEFINE_LUA_FUNCTION(memory_setregister, "cpu_dot_registername_string,value")
 					switch(rpm.dataSize)
 					{ default:
 					case 1: *(unsigned char*)rpm.pointer = (unsigned char)(value & 0xFF); break;
-					case 2: *(unsigned short*)rpm.pointer = (unsigned short)(value & 0xFFFF); break;
-					case 4: *(unsigned long*)rpm.pointer = value; break;
+					case 2: *(u16*)rpm.pointer = (u16)(value & 0xFFFF); break;
+					case 4: *(u32*)rpm.pointer = value; break;
 					}
 					return 0;
 				}
@@ -2261,7 +2263,7 @@ public:
 
 	virtual size_t fwrite(const void *ptr, size_t bytes)
 	{
-		if(!failbit)
+		if(!this->_failbit)
 		{
 			u8* dst = buf()+pos;
 			const u8* src = (const u8*)ptr;
@@ -2271,14 +2273,14 @@ public:
 				if(*src != *dst)
 				{
 					if(differences.size() == 100)
-						failbit = true;
+						this->_failbit = true;
 					else
 					{
 						const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
 						char temp [256];
 						sprintf(temp, " " /*"mismatch at "*/ "byte %d(0x%X at %p): %d(0x%X) != %d(0x%X)\n", i, i, dst, *src,*src, *dst,*dst);
 
-						if(ptr == dispInfo.masterNativeBuffer || ptr == dispInfo.masterCustomBuffer || ptr == GPU->GetEngineMain()->Get3DFramebufferMain()) // ignore screen-only differences since frame skipping can cause them and it's probably ok
+						if(ptr == dispInfo.masterNativeBuffer16 || ptr == dispInfo.masterCustomBuffer || ptr == CurrentRenderer->GetFramebuffer32()) // ignore screen-only differences since frame skipping can cause them and it's probably ok
 							break;
 
 						differences.push_back(temp); // <-- probably the best place for a breakpoint
@@ -2663,7 +2665,7 @@ static void prepare_reading()
 #if defined(WIN32_FRONTEND)
 		extern VideoInfo video;
 		curGuiData.data = video.buffer;
-		curGuiData.stridePix = 640;
+		curGuiData.stridePix = video.prefilterWidth;
 #endif
 	}
 #endif
@@ -2993,7 +2995,7 @@ static void PutTextInternal (const char *str, int len, short x, short y, int col
 						{
 							for(int x3 = max(0,x2-1); x3 <= min(4,x2+1); x3++)
 							{
-								on |= y3 >= 0 && y3 < 8 && (Cur_Glyph[y3*8] & (1 << x3));
+								on |= (y3 >= 0) && (y3 < 8) && ((Cur_Glyph[y3*8] & (1 << x3)) != 0);
 								if (on)
 									goto draw_outline; // speedup?
 							}
@@ -5302,17 +5304,19 @@ void ResetInfo(LuaContextInfo& info)
 #ifdef HAVE_LIBAGG
 	info.guiData.data = (u32*)aggDraw.hud->buf().buf();
 	info.guiData.stridePix = aggDraw.hud->buf().stride_abs() / 4;
+	info.guiData.xMax = aggDraw.hud->buf().width();
+	info.guiData.yMax = aggDraw.hud->buf().height();
 #else
 	static u32 dummyBuffer[GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2];
 	info.guiData.data = dummyBuffer;
 	info.guiData.stridePix = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	info.guiData.xMax = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	info.guiData.yMax = GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2;
 #endif
 	info.guiData.xMin = 0;
-	info.guiData.xMax = 640;
 	info.guiData.yMin = 0;
-	info.guiData.yMax = 360 * 2;
 	info.guiData.xOrigin = 0;
-	info.guiData.yOrigin = 360;
+	info.guiData.yOrigin = info.guiData.yMax / 2;
 }
 
 void OpenLuaContext(int uid, void(*print)(int uid, const char* str), void(*onstart)(int uid), void(*onstop)(int uid, bool statusOK))

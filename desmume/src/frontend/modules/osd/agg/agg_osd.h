@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2006 yopyop
-	Copyright (C) 2008-2012 DeSmuME team
+	Copyright (C) 2008-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -73,12 +73,14 @@ public:
 
 	HudCoordinates &hud(int i) { return ((HudCoordinates*)this)[i]; }
 	void reset();
+	void rescale(double oldScale, double newScale);
 
 	int fps, fps3d, cpuload[2], cpuloopIterationCount;
 	char rtcString[25];
 	bool clicked;
 };
 
+bool HudNeedsDrawStateSlots();
 void EditHud(s32 x, s32 y, HudStruct *hudstruct);
 void HudClickRelease(HudStruct *hudstruct);
 
@@ -92,7 +94,7 @@ class OSDCLASS
 private:
 	u64		offset;
 	u8		mode;
-
+	
 	u16		rotAngle;
 
 	u16		lineText_x;
@@ -111,6 +113,10 @@ public:
 	char	name[7];		// for debuging
 	bool    singleScreen;
 	bool    swapScreens;
+	double	scale;
+#ifdef AGG2D_USE_VECTORFONTS
+	bool	useVectorFonts;
+#endif
 
 	OSDCLASS(u8 core);
 	~OSDCLASS();
@@ -125,6 +131,8 @@ public:
 	void	addLine(const char* fmt, va_list args);
 	void	addFixed(u16 x, u16 y, const char *fmt, ...);
 	void	border(bool enabled);
+	
+	void SaveHudEditor();
 };
 
 extern OSDCLASS	*osd;
@@ -139,6 +147,7 @@ public:
   void    clear();
   void    setLineColor(u8 r, u8 b, u8 g);
   void    addLine(const char *fmt, ...);
+		void SaveHudEditor() {}
 };
 
 extern OSDCLASS        *osd;

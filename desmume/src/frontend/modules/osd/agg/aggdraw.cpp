@@ -1,7 +1,7 @@
 /*
 The MIT License
 
-Copyright (C) 2009-2010 DeSmuME team
+Copyright (C) 2009-2025 DeSmuME team
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -118,20 +118,17 @@ static void Agg_init_fonts()
 
 AggDraw_Desmume aggDraw;
 
-#if defined(WIN32) || defined(HOST_LINUX)
-T_AGG_RGBA agg_targetScreen(0, 640, 720, 2560);
-#else
-T_AGG_RGB555 agg_targetScreen(0, 640, 720, 3780);
-#endif
+T_AGG_RGBA agg_targetScreen_32bit(0, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT*2, GPU_FRAMEBUFFER_NATIVE_WIDTH*4);
+T_AGG_RGB555 agg_targetScreen_16bit(0, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT*2, GPU_FRAMEBUFFER_NATIVE_WIDTH*2);
 
-static u32 luaBuffer[320*360*2];
-T_AGG_RGBA agg_targetLua((u8*)luaBuffer, 640, 720, 2560);
+static std::vector<u32> luaBuffer(AGG_HUD_WIDTH*AGG_HUD_HEIGHT*2);
+T_AGG_RGBA agg_targetLua((u8*)luaBuffer.data(), AGG_HUD_WIDTH, AGG_HUD_HEIGHT*2, AGG_HUD_WIDTH*4);
 
-static u32 hudBuffer[320*360*2];
-T_AGG_RGBA agg_targetHud((u8*)hudBuffer, 640, 720, 2560);
+static std::vector<u32> hudBuffer(AGG_HUD_WIDTH*AGG_HUD_HEIGHT*2);
+T_AGG_RGBA agg_targetHud((u8*)hudBuffer.data(), AGG_HUD_WIDTH, AGG_HUD_HEIGHT*2, AGG_HUD_WIDTH*4);
 
 static AggDrawTarget* targets[] = {
-	&agg_targetScreen,
+	&agg_targetScreen_32bit,
 	&agg_targetHud,
 	&agg_targetLua,
 };
@@ -139,22 +136,34 @@ static AggDrawTarget* targets[] = {
 void Agg_init()
 {
 	Agg_init_fonts();
+	switch(aggDraw.screenBytesPerPixel)
+	{
+		case 2:
+			targets[0]=&agg_targetScreen_16bit;
+			break;
+		case 4:
+			targets[0]=&agg_targetScreen_32bit;
+			break;
+	}
+
 	aggDraw.screen = targets[0];
 	aggDraw.hud = targets[1];
 	aggDraw.lua = targets[2];
 
 	aggDraw.target = targets[0];
 
-	//if we're single core, we don't want to waste time compositing
-	//and the more clever compositing isnt supported in non-windows
-	#ifdef WIN32
+	// The Win32 frontend composites a separate 640 x 720 overlay even on one core.
+	#if defined(WIN32) && !defined(WIN32_FRONTEND)
 	if(CommonSettings.single_core())
-		aggDraw.hud = &agg_targetScreen;
-	#else
-	aggDraw.hud = &agg_targetScreen;
+		aggDraw.hud = aggDraw.screen;
 	#endif
 
 	aggDraw.hud->setFont("verdana18_bold");
+}
+
+AggDraw_Desmume::AggDraw_Desmume()
+{
+	screenBytesPerPixel = 4;
 }
 
 void AggDraw_Desmume::setTarget(AggTarget newTarget)
@@ -162,6 +171,17 @@ void AggDraw_Desmume::setTarget(AggTarget newTarget)
 	target = targets[newTarget];
 }
 
+void Agg_setCustomSize(int w, int h)
+{
+	hudBuffer.resize(w*h);
+	luaBuffer.resize(w*h);
+	if(aggDraw.screen)
+		aggDraw.screen->setDrawTargetDims(0, w, h, w*aggDraw.screenBytesPerPixel);
+	if(aggDraw.hud)
+		aggDraw.hud->setDrawTargetDims((u8*)hudBuffer.data(), w, h, w*4);
+	if(aggDraw.lua)
+		aggDraw.lua->setDrawTargetDims((u8*)luaBuffer.data(), w, h, w*4);
+}
 
 
 ////temporary, just for testing the lib

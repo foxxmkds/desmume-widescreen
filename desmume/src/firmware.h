@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2009-2019 DeSmuME Team
+	Copyright (C) 2009-2025 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@
 
 extern const char *defaultNickname;
 extern const char *defaultMessage;
+extern const char* defaultMacAddressStr;
 
 struct FirmwareConfig
 {
@@ -146,11 +147,8 @@ typedef struct __PACKED
 	u16 part34_gui_wifi_crc16;			// 0x0004
 	u16 part12_boot_crc16;				// 0x0006
 	
-	union
-	{
-		u32 identifierValue;			// 0x0008
-		u8 identifier[4];				// 0x0008
-	};
+	 // Is a 32-bit value, but needs to be represented as 8-bit for MSVC alignment.
+	u8 identifier[4];					// 0x0008
 	
 	u16 part1_rom_boot9_addr;			// 0x000C
 	u16 part1_ram_boot9_addr;			// 0x000E
@@ -224,7 +222,7 @@ typedef struct __PACKED
 	u8 unused5[156];					// 0x0164
 } FWWifiInfo;
 
-typedef struct
+typedef struct __PACKED
 {
 	u8 UNKNOWN1[64];
 	u8 SSID[32];
@@ -252,7 +250,7 @@ typedef struct
 	u16 crc16;
 } FWAccessPointSettings;
 
-typedef struct
+typedef struct __PACKED
 {
 	u8 proxyAuthenticationUsername[32];
 	u8 proxyAuthenticationPassword[32];
@@ -273,11 +271,11 @@ typedef struct
 	u8 configureMode;
 	u8 ssidLength;
 	u8 UNKNOWN3;
-	u16 mtuSize;
+	u8 mtuSize[2]; // Is a 16-bit value, but needs to be represented as 8-bit for MSVC alignment.
 	u8 UNKNOWN4[3];
 	u8 connectStatus;
 	u8 unused1[14];
-	u16 crc16_1;
+	u8 crc16_1[2]; // Is a 16-bit value, but needs to be represented as 8-bit for MSVC alignment.
 	u8 UNKNOWN5[32];
 	u8 wpaKey[16];
 	u8 unused2[82];
@@ -286,12 +284,12 @@ typedef struct
 	u8 proxyAuthentication;
 	u8 proxyName[32];
 	u8 unused3[65];
-	u16 proxyPort;
+	u8 proxyPort[2]; // Is a 16-bit value, but needs to be represented as 8-bit for MSVC alignment.
 	u8 unused4[21];
-	u16 crc16_2;
+	u8 crc16_2[2]; // Is a 16-bit value, but needs to be represented as 8-bit for MSVC alignment.
 } FWExtAccessPointSettings;
 
-typedef struct
+typedef struct __PACKED
 {
 	u16 version;
 	u8 favoriteColor;
@@ -343,7 +341,7 @@ typedef struct
 	
 } FWUserSettings;
 
-typedef struct
+typedef struct __PACKED
 {
 	union
 	{
@@ -377,7 +375,7 @@ typedef struct
 	u8 daylightSavingsTimeFlags;
 } FWExtUserSettings;
 
-typedef union
+typedef union __PACKED
 {
 	u8 _raw[262144];
 	
@@ -427,19 +425,19 @@ private:
 	bool _isLoaded;
 	u32 _userDataAddr;
 	
-	u16		_getBootCodeCRC16(const u8 *arm9Data, const u32 arm9Size, const u8 *arm7Data, const u32 arm7Size);
-	u32		_decrypt(const u8 *in, u8* &out);
-	u32		_decompress(const u8 *in, u8* &out);
+	u16 _getBootCodeCRC16(const u8 *arm9Data, const u32 arm9Size, const u8 *arm7Data, const u32 arm7Size);
+	u32 _decrypt(const u8 *in, u8* &out);
+	u32 _decompress(const u8 *in, u8* &out);
 
 public:
-	CFIRMWARE(): _userDataAddr(0x3FE00), _isLoaded(false) {};
+	CFIRMWARE();
 	
 	bool load(const char *firmwareFilePath);
 	bool unpack();
 	bool loadSettings(const char *firmwareUserSettingsFilePath);
 	bool saveSettings(const char *firmwareUserSettingsFilePath);
 
-	bool loaded();
+	bool isLoaded();
 	void* getTouchCalibrate();
 	
 	static std::string GetUserSettingsFilePath(const char *firmwareFilePath);
@@ -447,6 +445,8 @@ public:
 
 int copy_firmware_user_data( u8 *dest_buffer, const u8 *fw_data);
 
+void NDS_GetFirmwareMACAddressAsStr(const FirmwareConfig& config, char outMacStr[13]);
+void NDS_SetFirmwareMACAddressFromStr(FirmwareConfig& config, const char* MacStr);
 void NDS_GetDefaultFirmwareConfig(FirmwareConfig &outConfig);
 void NDS_GetCurrentWFCUserID(u8 *outMAC, u8 *outUserID);
 void NDS_ApplyFirmwareSettings(NDSFirmwareData *outFirmware,

@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -20,7 +20,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <OpenGL/OpenGL.h>
-#include <libkern/OSAtomic.h>
+#include "../utilities.h"
 
 #import "DisplayViewCALayer.h"
 #import "../cocoa_GPU.h"
@@ -36,53 +36,77 @@
 #endif
 
 class MacOGLDisplayView;
+class MacOGLDisplayPresenter;
 
 @interface DisplayViewOpenGLLayer : CAOpenGLLayer <DisplayViewCALayer>
 {
 	MacDisplayLayeredView *_cdv;
+	MacOGLDisplayPresenter *presenter;
 }
+
+@property (readonly, nonatomic) MacOGLDisplayPresenter *presenter;
+
+- (id) initWithDisplayPresenter:(MacOGLDisplayPresenter *)thePresenter;
 
 @end
 
-class MacOGLClientFetchObject : public OGLClientFetchObject
+class MacOGLClientSharedData : public OGLClientSharedData
+{
+public:
+	MacOGLClientSharedData();
+	~MacOGLClientSharedData();
+};
+
+class MacOGLClientFetchObject : public MacGPUFetchObjectDisplayLink
 {
 protected:
 	NSOpenGLContext *_nsContext;
 	CGLContextObj _context;
 	
-	OSSpinLock _spinlockTexFetch[2];
+	// GPUClientFetchObject methods
+	virtual void _FetchNativeDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex);
+	virtual void _FetchCustomDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex);
 	
 public:
 	void operator delete(void *ptr);
 	MacOGLClientFetchObject();
+	~MacOGLClientFetchObject();
 	
 	NSOpenGLContext* GetNSContext() const;
 	CGLContextObj GetContext() const;
 	
+	bool CanProcessFetchOnGPU() const;
+	
+	void FetchNativeDisplayToSrcClone(const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock);
+	void FetchCustomDisplayToSrcClone(const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock);
+	
+	// MacGPUFetchObjectAsync methods
+	virtual void SetPauseState(bool theState);
+	
+	// GPUClientFetchObject methods
 	virtual void Init();
 	virtual void SetFetchBuffers(const NDSDisplayInfo &currentDisplayInfo);
 	virtual void FetchFromBufferIndex(const u8 index);
-	
-	virtual GLuint GetFetchTexture(const NDSDisplayID displayID);
-	virtual void SetFetchTexture(const NDSDisplayID displayID, GLuint texID);
 };
 
-class MacOGLDisplayPresenter : public OGLVideoOutput, public MacDisplayPresenterInterface
+class MacOGLDisplayPresenter : public OGLDisplayPresenter
 {
 private:
-	void __InstanceInit(MacClientSharedObject *sharedObject);
+	void __InstanceInit(MacOGLClientFetchObject *fetchObject);
 	
 protected:
 	NSOpenGLContext *_nsContext;
 	NSOpenGLPixelFormat *_nsPixelFormat;
 	CGLContextObj _context;
 	CGLPixelFormatObj _pixelFormat;
-	OSSpinLock _spinlockProcessedInfo;
+	apple_unfairlock_t _unfairlockProcessedInfo;
 	
 public:
 	void operator delete(void *ptr);
 	MacOGLDisplayPresenter();
-	MacOGLDisplayPresenter(MacClientSharedObject *sharedObject);
+	MacOGLDisplayPresenter(MacOGLClientFetchObject *fetchObject);
+	MacOGLDisplayPresenter(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &props);
+	~MacOGLDisplayPresenter();
 	
 	virtual void Init();
 	
@@ -91,8 +115,7 @@ public:
 	CGLPixelFormatObj GetPixelFormat() const;
 	CGLContextObj GetContext() const;
 	
-	virtual void LoadHUDFont();
-	virtual void SetScaleFactor(const double scaleFactor);
+	virtual void LoadHUDFont(const size_t glyphSize, const size_t glyphTileSize);
 	
 	// NDS screen filters
 	virtual void SetFiltersPreferGPU(const bool preferGPU);
@@ -102,27 +125,24 @@ public:
 	// Client view interface
 	virtual void LoadDisplays();
 	virtual void ProcessDisplays();
-	virtual void CopyFrameToBuffer(uint32_t *dstBuffer);
+	virtual void CopyFrameToBuffer(Color4u8 *dstBuffer);
 	
-	virtual const OGLProcessedFrameInfo& GetProcessedFrameInfo();
-	virtual void SetProcessedFrameInfo(const OGLProcessedFrameInfo &processedInfo);
-	
-	virtual void WriteLockEmuFramebuffer(const uint8_t bufferIndex);
-	virtual void ReadLockEmuFramebuffer(const uint8_t bufferIndex);
-	virtual void UnlockEmuFramebuffer(const uint8_t bufferIndex);
+	virtual const OGLFrameInfoProcessed& GetFrameInfoProcessed();
+	virtual void SetFrameInfoProcessed(const OGLFrameInfoProcessed &processedInfo);
 };
 
 class MacOGLDisplayView : public MacDisplayLayeredView
 {
 private:
-	void __InstanceInit(MacClientSharedObject *sharedObject);
+	void __InstanceInit(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &props);
 	
 protected:
-	OSSpinLock _spinlockViewNeedsFlush;
+	apple_unfairlock_t _unfairlockViewNeedsFlush;
 		
 public:
 	MacOGLDisplayView();
-	MacOGLDisplayView(MacClientSharedObject *sharedObject);
+	MacOGLDisplayView(MacOGLClientFetchObject *fetchObject);
+	MacOGLDisplayView(MacOGLClientFetchObject *fetchObject, const ClientDisplayPresenterProperties &props);
 	virtual ~MacOGLDisplayView();
 	
 	virtual bool GetViewNeedsFlush();

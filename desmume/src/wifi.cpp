@@ -1,6 +1,6 @@
 /*
 		Copyright (C) 2007 Tim Seidel
-		Copyright (C) 2008-2018 DeSmuME team
+		Copyright (C) 2008-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -20,6 +20,7 @@
 #include "wifi.h"
 #include "armcpu.h"
 #include "NDSSystem.h"
+#include "emufile.h"
 #include "debug.h"
 #include "utils/bits.h"
 #include "utils/task.h"
@@ -561,7 +562,9 @@ static void WIFI_triggerIRQ(const WifiIRQ irq)
 						io.TXBUSY.Beacon = 1;
 						io.RF_PINS.value = RFPinsLUT[WifiRFStatus3_TXEnabled];
 
-						WIFI_TXStart(WifiTXLocIndex_BEACON, io.TXBUF_BEACON);
+						IOREG_W_TXBUF_LOCATION txBufBeacon = io.TXBUF_BEACON;
+						WIFI_TXStart(WifiTXLocIndex_BEACON, txBufBeacon);
+						io.TXBUF_BEACON = txBufBeacon;
 					}
 
 					if(io.LISTENCOUNT.Count == 0)
@@ -1476,25 +1479,33 @@ void WIFI_write16(u32 address, u16 val)
 				if(TXREQ_SET.Loc1 != 0)
 				{
 					io.TXREQ_READ.Loc1 = 1;
-					WIFI_TXStart(WifiTXLocIndex_LOC1, io.TXBUF_LOC1);
+					IOREG_W_TXBUF_LOCATION txBufLoc1 = io.TXBUF_LOC1;
+					WIFI_TXStart(WifiTXLocIndex_LOC1, txBufLoc1);
+					io.TXBUF_LOC1 = txBufLoc1;
 				}
 
 				if(TXREQ_SET.Cmd != 0)
 				{
 					io.TXREQ_READ.Cmd = 1;
-					WIFI_TXStart(WifiTXLocIndex_CMD, io.TXBUF_CMD);
+					IOREG_W_TXBUF_LOCATION txBufCmd = io.TXBUF_CMD;
+					WIFI_TXStart(WifiTXLocIndex_CMD, txBufCmd);
+					io.TXBUF_CMD = txBufCmd;
 				}
 
 				if(TXREQ_SET.Loc2 != 0)
 				{
 					io.TXREQ_READ.Loc2 = 1;
-					WIFI_TXStart(WifiTXLocIndex_LOC2, io.TXBUF_LOC2);
+					IOREG_W_TXBUF_LOCATION txBufLoc2 = io.TXBUF_LOC2;
+					WIFI_TXStart(WifiTXLocIndex_LOC2, txBufLoc2);
+					io.TXBUF_LOC2 = txBufLoc2;
 				}
 
 				if(TXREQ_SET.Loc3 != 0)
 				{
 					io.TXREQ_READ.Loc3 = 1;
-					WIFI_TXStart(WifiTXLocIndex_LOC3, io.TXBUF_LOC3);
+					IOREG_W_TXBUF_LOCATION txBufLoc3 = io.TXBUF_LOC3;
+					WIFI_TXStart(WifiTXLocIndex_LOC3, txBufLoc3);
+					io.TXBUF_LOC3 = txBufLoc3;
 				}
 
 				if(TXREQ_SET.UNKNOWN1 != 0)
@@ -3394,12 +3405,18 @@ bool AdhocCommInterface::Start(WifiHandler* currentWifiHandler)
 	// Start the RX packet thread.
 	this->_wifiHandler = currentWifiHandler;
 	this->_rawPacket = (RXRawPacketData*)calloc(1, sizeof(RXRawPacketData));
-
-	#ifdef DESMUME_COCOA
-	this->_rxTask->start(false, 43);
-	#else
-	this->_rxTask->start(false, 0, "wifi ad-hoc");
-	#endif
+	
+#ifdef DESMUME_COCOA
+	if (CommonSettings.num_cores > 1)
+	{
+		this->_rxTask->start(false, 43, "wifi ad-hoc");
+	}
+	else
+#endif
+	{
+		this->_rxTask->start(false, 0, "wifi ad-hoc");
+	}
+	
 	this->_isRXThreadRunning = true;
 	this->_rxTask->execute(&Adhoc_RXPacketGetOnThread, this);
 
@@ -3474,7 +3491,7 @@ int AdhocCommInterface::_RXPacketGetFromSocket(RXRawPacketData& rawPacket)
 
 		u8* targetPacket = &rawPacket.buffer[rawPacket.writeLocation];
 
-		rxPacketSizeInt = recvfrom(thisSocket, (char*)targetPacket, WIFI_WORKING_PACKET_BUFFER_SIZE, 0, &fromAddr, &fromLen);
+		rxPacketSizeInt = (int)recvfrom(thisSocket, (char*)targetPacket, WIFI_WORKING_PACKET_BUFFER_SIZE, 0, &fromAddr, &fromLen);
 		if(rxPacketSizeInt <= 0)
 		{
 			return rxPacketSizeInt; // No packet data was received.
@@ -3668,12 +3685,18 @@ bool SoftAPCommInterface::Start(WifiHandler* currentWifiHandler)
 		// Start the RX packet thread.
 		this->_wifiHandler = currentWifiHandler;
 		this->_rawPacket = (RXRawPacketData*)calloc(1, sizeof(RXRawPacketData));
-
-		#ifdef DESMUME_COCOA
-		this->_rxTask->start(false, 43);
-		#else
-		this->_rxTask->start(false, 0, "wifi ap");
-		#endif
+		
+#ifdef DESMUME_COCOA
+		if (CommonSettings.num_cores > 1)
+		{
+			this->_rxTask->start(false, 43, "wifi ap");
+		}
+		else
+#endif
+		{
+			this->_rxTask->start(false, 0, "wifi ap");
+		}
+		
 		this->_isRXThreadRunning = true;
 		this->_rxTask->execute(&Infrastructure_RXPacketGetOnThread, this);
 	}
@@ -3719,7 +3742,7 @@ size_t SoftAPCommInterface::TXPacketSend(u8* txTargetBuffer, size_t txLength)
 		return txPacketSize;
 	}
 
-	int result = this->_pcap->sendpacket(this->_bridgeDevice, txTargetBuffer, txLength);
+	int result = this->_pcap->sendpacket(this->_bridgeDevice, txTargetBuffer, (int)txLength);
 	if(result == 0)
 	{
 		txPacketSize = txLength;
@@ -4024,9 +4047,10 @@ void WifiHandler::_PacketCaptureFileOpen()
 	tm* t = localtime(&ti);
 
 	char* gamecd = gameInfo.header.gameCode;
-	char file_name[50];
-	sprintf(
+	char file_name[64];
+	snprintf(
 		file_name,
+		sizeof(file_name),
 		"%c%c%c%c [%02d-%02d-%02d-%02d].pcap",
 		gamecd[0], gamecd[1], gamecd[2], gamecd[3],
 		t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec
@@ -4080,8 +4104,8 @@ void WifiHandler::_PacketCaptureFileWrite(const u8* packet, u32 len, bool isRece
 		return;
 	}
 
-	const u32 seconds = timeStamp / 1000000;
-	const u32 millis = timeStamp % 1000000;
+	const u32 seconds = (u32)(timeStamp / 1000000ULL);
+	const u32 millis = (u32)(timeStamp % 1000000ULL);
 
 	// Add the packet
 	// more info: http://www.kroosec.com/2012/10/a-look-at-pcap-file-format.html
@@ -4434,13 +4458,6 @@ void WifiHandler::Reset()
 	_wifi.io.BSSID[4] = 0xFF;
 	_wifi.io.BSSID[5] = 0xFF;
 
-	_wifi.txPacketInfo[0].txLocation = &_wifi.io.TXBUF_LOC1;
-	_wifi.txPacketInfo[1].txLocation = &_wifi.io.TXBUF_CMD;
-	_wifi.txPacketInfo[2].txLocation = &_wifi.io.TXBUF_LOC2;
-	_wifi.txPacketInfo[3].txLocation = &_wifi.io.TXBUF_LOC3;
-	_wifi.txPacketInfo[4].txLocation = &_wifi.io.TXBUF_BEACON;
-	_wifi.txPacketInfo[5].txLocation = &_wifi.io.TXBUF_REPLY2;
-
 	this->_didWarnWFCUser = false;
 }
 
@@ -4509,7 +4526,7 @@ int WifiHandler::GetBridgeDeviceList(std::vector<std::string>* deviceStringList)
 		}
 	}
 
-	return deviceStringList->size();
+	return (int)deviceStringList->size();
 }
 
 int WifiHandler::GetSelectedBridgeDeviceIndex()
@@ -4643,7 +4660,9 @@ void WifiHandler::CommTrigger()
 
 			if(wifi.cmdCount_u32 == 0)
 			{
-				WIFI_TXStart(WifiTXLocIndex_CMD, io.TXBUF_CMD);
+				IOREG_W_TXBUF_LOCATION txBufCmd = io.TXBUF_CMD;
+				WIFI_TXStart(WifiTXLocIndex_CMD, txBufCmd);
+				io.TXBUF_CMD = txBufCmd;
 			}
 		}
 	}
@@ -4685,7 +4704,7 @@ void WifiHandler::CommTrigger()
 
 	if((io.US_COUNT & 3) == 0)
 	{
-		const WifiTXLocIndex txSlotIndex = wifi.txCurrentSlot;
+		const WifiTXLocIndex txSlotIndex = (WifiTXLocIndex)wifi.txCurrentSlot;
 		bool isTXSlotBusy = false;
 
 		switch(txSlotIndex)

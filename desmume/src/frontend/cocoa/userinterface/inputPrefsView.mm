@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2012-2014 DeSmuME Team
+	Copyright (C) 2012-2026 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@
 @synthesize inputProfileNextButton;
 @synthesize inputPrefOutlineView;
 @synthesize inputSettingsController;
+@synthesize inputSettingsSpeedLimitController;
 @synthesize inputProfileController;
 @synthesize inputSettingsNDSInput;
 @synthesize inputSettingsMicrophone;
@@ -50,6 +51,11 @@
 @synthesize inputManager;
 @dynamic configInputTargetID;
 @synthesize inputSettingsInEdit;
+@synthesize enableSpeedLimitList1;
+@synthesize enableSpeedLimitList2;
+@synthesize enableSpeedLimitList3;
+@synthesize enableSpeedLimitList4;
+@synthesize useSpeedLimitList;
 
 - (id)initWithFrame:(NSRect)frame
 {
@@ -104,6 +110,12 @@
 	configInputTargetID = nil;
 	configInputList = [[NSMutableDictionary alloc] initWithCapacity:128];
 	inputSettingsInEdit = nil;
+	
+	enableSpeedLimitList1 = YES;
+	enableSpeedLimitList2 = NO;
+	enableSpeedLimitList3 = NO;
+	enableSpeedLimitList4 = NO;
+	useSpeedLimitList = NO;
 	
     return self;
 }
@@ -324,15 +336,7 @@
 		[inputPrefOutlineView deselectRow:rowNumber];
 	}
 	
-	// Update all expanded command tags.
-	for (NSString *tag in inputMappings)
-	{
-		NSArray *inputList = (NSArray *)[inputMappings valueForKey:tag];
-		if ([inputPrefOutlineView isItemExpanded:inputList])
-		{
-			[inputPrefOutlineView reloadItem:inputList reloadChildren:YES];
-		}
-	}
+	[inputPrefOutlineView reloadItem:nil reloadChildren:YES];
 	
 	[self setConfigInputTargetID:nil];
 	
@@ -403,7 +407,7 @@
 
 - (void) didEndSettingsSheet:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo
 {
-    [sheet orderOut:self];
+	[sheet orderOut:self];
 	
 	NSOutlineView *outlineView = (NSOutlineView *)contextInfo;
 	NSMutableDictionary *editedDeviceInfo = (NSMutableDictionary *)[inputSettingsController content];
@@ -411,10 +415,10 @@
 	
 	switch (returnCode)
 	{
-		case NSCancelButton:
+		case GUI_RESPONSE_CANCEL:
 			break;
 			
-		case NSOKButton:
+		case GUI_RESPONSE_OK:
 			[deviceInfoInEdit setDictionary:editedDeviceInfo];
 			[self setMappingUsingDeviceInfoDictionary:deviceInfoInEdit];
 			[outlineView reloadItem:deviceInfoInEdit reloadChildren:NO];
@@ -446,7 +450,12 @@
 	
 	if (cmdTagTarget == nil)
 	{
-		ClearHIDQueue(hidQueue);
+		size_t hidInputClearCount = ClearHIDQueue(hidQueue);
+		if (hidInputClearCount > 0)
+		{
+			[hidManager reportUserActivity];
+		}
+		
 		return isHandled;
 	}
 	
@@ -788,7 +797,7 @@
 	[inputManager removeMappingUsingDeviceCode:[(NSString *)[deviceInfo valueForKey:@"deviceCode"] cStringUsingEncoding:NSUTF8StringEncoding] elementCode:[(NSString *)[deviceInfo valueForKey:@"elementCode"] cStringUsingEncoding:NSUTF8StringEncoding]];
 	[inputManager writeDefaultsInputMappings];
 	
-	[outlineView reloadItem:inputList reloadChildren:YES];
+	[outlineView reloadItem:nil reloadChildren:YES];
 	
 	// If we're dealing with a Microphone command, update the audio file generators list.
 	if ([[inputManager commandTagFromInputList:inputList] isEqualToString:@"Microphone"])
@@ -797,13 +806,35 @@
 	}
 }
 
-- (IBAction) changeSpeed:(id)sender
+- (IBAction) setSpeedToNormal:(id)sender
 {
 	NSMutableDictionary *deviceInfo = (NSMutableDictionary *)[inputSettingsController content];
-	if (deviceInfo != nil)
+	if (deviceInfo == nil)
 	{
-		const float speedScalar = (float)[CocoaDSUtil getIBActionSenderTag:sender] / 100.0f;
-		[deviceInfo setObject:[NSNumber numberWithFloat:speedScalar] forKey:@"floatValue0"];
+		return;
+	}
+	
+	const SpeedLimitInputList speedLimitIndex = (SpeedLimitInputList)[CocoaDSUtil getIBActionSenderTag:sender];
+	switch (speedLimitIndex)
+	{
+		case SpeedLimitInputList1:
+			[deviceInfo setObject:[NSNumber numberWithFloat:1.0f] forKey:@"floatValue0"];
+			break;
+			
+		case SpeedLimitInputList2:
+			[deviceInfo setObject:[NSNumber numberWithFloat:1.0f] forKey:@"floatValue1"];
+			break;
+			
+		case SpeedLimitInputList3:
+			[deviceInfo setObject:[NSNumber numberWithFloat:1.0f] forKey:@"floatValue2"];
+			break;
+			
+		case SpeedLimitInputList4:
+			[deviceInfo setObject:[NSNumber numberWithFloat:1.0f] forKey:@"floatValue3"];
+			break;
+			
+		default:
+			break;
 	}
 }
 
@@ -827,19 +858,74 @@
 	{
 		[self updateCustomTurboPatternControls:turboPatternControl];
 	}
+	else if (theSheet == inputSettingsSetSpeedLimit)
+	{
+		const SpeedLimitInputMode inputMode = (SpeedLimitInputMode)[(NSNumber *)[(NSMutableDictionary *)[inputSettingsController content] valueForKey:@"intValue0"] intValue];
+		[self setUseSpeedLimitList:(inputMode == SpeedLimitInputMode_LatchList) ? YES : NO];
+		
+		SpeedLimitInputList listCountIndex = (SpeedLimitInputList)[(NSNumber *)[(NSMutableDictionary *)[inputSettingsController content] valueForKey:@"intValue1"] intValue];
+		
+		switch (listCountIndex)
+		{
+			case SpeedLimitInputList1:
+				[self setEnableSpeedLimitList1:YES];
+				[self setEnableSpeedLimitList2:NO];
+				[self setEnableSpeedLimitList3:NO];
+				[self setEnableSpeedLimitList4:NO];
+				break;
+				
+			case SpeedLimitInputList2:
+				[self setEnableSpeedLimitList1:YES];
+				[self setEnableSpeedLimitList2:YES];
+				[self setEnableSpeedLimitList3:NO];
+				[self setEnableSpeedLimitList4:NO];
+				break;
+				
+			case SpeedLimitInputList3:
+				[self setEnableSpeedLimitList1:YES];
+				[self setEnableSpeedLimitList2:YES];
+				[self setEnableSpeedLimitList3:YES];
+				[self setEnableSpeedLimitList4:NO];
+				break;
+				
+			case SpeedLimitInputList4:
+				[self setEnableSpeedLimitList1:YES];
+				[self setEnableSpeedLimitList2:YES];
+				[self setEnableSpeedLimitList3:YES];
+				[self setEnableSpeedLimitList4:YES];
+				break;
+				
+			default:
+				break;
+		}
+	}
 	
-	[NSApp beginSheet:theSheet
-	   modalForWindow:prefWindow
-		modalDelegate:self
-	   didEndSelector:@selector(didEndSettingsSheet:returnCode:contextInfo:)
-		  contextInfo:outlineView];
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+	if ([prefWindow respondsToSelector:@selector(beginSheet:completionHandler:)])
+	{
+		[prefWindow beginSheet:theSheet
+			 completionHandler:^(NSModalResponse response) {
+				[self didEndSettingsSheet:nil returnCode:response contextInfo:outlineView];
+		} ];
+	}
+	else
+#endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:theSheet
+											modalForWindow:prefWindow
+											 modalDelegate:self
+											didEndSelector:@selector(didEndSettingsSheet:returnCode:contextInfo:)
+											   contextInfo:outlineView] );
+	}
 }
 
 - (IBAction) closeSettingsSheet:(id)sender
 {
 	NSWindow *sheet = [(NSControl *)sender window];
+	const NSInteger code = [CocoaDSUtil getIBActionSenderTag:sender];
+	
 	[sheet makeFirstResponder:nil]; // Force end of editing of any text fields.
-    [NSApp endSheet:sheet returnCode:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[CocoaDSUtil endSheet:sheet returnCode:code];
 }
 
 - (IBAction) updateCustomTurboPatternControls:(id)sender
@@ -944,6 +1030,63 @@
 	[self updateCustomTurboPatternControls:turboPatternControl];
 }
 
+- (IBAction) setSpeedLimitInputMode:(id)sender
+{
+	const SpeedLimitInputMode inputMode = (SpeedLimitInputMode)[CocoaDSUtil getIBActionSenderTag:sender];
+	const BOOL willUseSpeedLimitList = (inputMode == SpeedLimitInputMode_LatchList) ? YES : NO;
+	
+	[self setUseSpeedLimitList:willUseSpeedLimitList];
+	
+	if (!willUseSpeedLimitList)
+	{
+		NSMutableDictionary *editedDeviceInfo = (NSMutableDictionary *)[inputSettingsController content];
+		[editedDeviceInfo setValue:[NSNumber numberWithInteger:0] forKey:@"intValue1"];
+		[self setEnableSpeedLimitList1:YES];
+		[self setEnableSpeedLimitList2:NO];
+		[self setEnableSpeedLimitList3:NO];
+		[self setEnableSpeedLimitList4:NO];
+	}
+}
+
+- (IBAction) setSpeedLimitListCount:(id)sender
+{
+	SpeedLimitInputList listCountIndex = (SpeedLimitInputList)[CocoaDSUtil getIBActionSenderTag:sender];
+	
+	switch (listCountIndex)
+	{
+		case SpeedLimitInputList1:
+			[self setEnableSpeedLimitList1:YES];
+			[self setEnableSpeedLimitList2:NO];
+			[self setEnableSpeedLimitList3:NO];
+			[self setEnableSpeedLimitList4:NO];
+			break;
+			
+		case SpeedLimitInputList2:
+			[self setEnableSpeedLimitList1:YES];
+			[self setEnableSpeedLimitList2:YES];
+			[self setEnableSpeedLimitList3:NO];
+			[self setEnableSpeedLimitList4:NO];
+			break;
+			
+		case SpeedLimitInputList3:
+			[self setEnableSpeedLimitList1:YES];
+			[self setEnableSpeedLimitList2:YES];
+			[self setEnableSpeedLimitList3:YES];
+			[self setEnableSpeedLimitList4:NO];
+			break;
+			
+		case SpeedLimitInputList4:
+			[self setEnableSpeedLimitList1:YES];
+			[self setEnableSpeedLimitList2:YES];
+			[self setEnableSpeedLimitList3:YES];
+			[self setEnableSpeedLimitList4:YES];
+			break;
+			
+		default:
+			break;
+	}
+}
+
 - (IBAction) profileNew:(id)sender
 {
 	static NSUInteger untitledCount = 1;
@@ -1000,11 +1143,23 @@
 
 - (IBAction) profileView:(id)sender
 {
-	[NSApp beginSheet:inputProfileSheet
-	   modalForWindow:prefWindow
-		modalDelegate:self
-	   didEndSelector:@selector(didEndProfileSheet:returnCode:contextInfo:)
-		  contextInfo:nil];
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+	if ([prefWindow respondsToSelector:@selector(beginSheet:completionHandler:)])
+	{
+		[prefWindow beginSheet:inputProfileSheet
+			 completionHandler:^(NSModalResponse response) {
+				// Do nothing.
+		} ];
+	}
+	else
+#endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:inputProfileSheet
+											modalForWindow:prefWindow
+											 modalDelegate:self
+											didEndSelector:@selector(didEndProfileSheet:returnCode:contextInfo:)
+											   contextInfo:nil] );
+	}
 }
 
 - (IBAction) profileApply:(id)sender
@@ -1026,11 +1181,23 @@
 
 - (IBAction) profileRename:(id)sender
 {
-	[NSApp beginSheet:inputProfileRenameSheet
-	   modalForWindow:prefWindow
-		modalDelegate:self
-	   didEndSelector:@selector(didEndProfileRenameSheet:returnCode:contextInfo:)
-		  contextInfo:nil];
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+	if ([prefWindow respondsToSelector:@selector(beginSheet:completionHandler:)])
+	{
+		[prefWindow beginSheet:inputProfileRenameSheet
+			 completionHandler:^(NSModalResponse response) {
+				// Do nothing.
+		} ];
+	}
+	else
+#endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:inputProfileRenameSheet
+											modalForWindow:prefWindow
+											 modalDelegate:self
+											didEndSelector:@selector(didEndProfileRenameSheet:returnCode:contextInfo:)
+											   contextInfo:nil] );
+	}
 }
 
 - (IBAction) profileSave:(id)sender
@@ -1110,20 +1277,25 @@
 - (IBAction) closeProfileSheet:(id)sender
 {
 	NSWindow *sheet = [(NSControl *)sender window];
+	const NSInteger code = [CocoaDSUtil getIBActionSenderTag:sender];
+	
 	[sheet makeFirstResponder:nil]; // Force end of editing of any text fields.
-	[NSApp endSheet:sheet returnCode:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[CocoaDSUtil endSheet:sheet returnCode:code];
 }
 
 - (IBAction) closeProfileRenameSheet:(id)sender
 {
 	NSWindow *sheet = [(NSControl *)sender window];
+	const NSInteger code = [CocoaDSUtil getIBActionSenderTag:sender];
+	
 	[sheet makeFirstResponder:nil]; // Force end of editing of any text fields.
-	[NSApp endSheet:sheet returnCode:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[CocoaDSUtil endSheet:sheet returnCode:code];
 }
 
 - (IBAction) audioFileChoose:(id)sender
 {
 	NSURL *selectedFileURL = nil;
+	NSInteger buttonClicked = 0;
 	
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	[panel setCanChooseDirectories:NO];
@@ -1155,16 +1327,24 @@
 						  @"wav",
 						  nil];
 	
-	// The NSOpenPanel method -(NSInt)runModalForDirectory:file:types:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSOpenPanel setAllowedFileTypes:] and [NSOpenPanel runModal]
+	// are available in Leopard, the allowedFileTypes property is ignored on
+	// that version of macOS. To maintain compatibility with Leopard, we need
+	// to call the deprecated method [NSOpenPanel runModalForDirectory:file:types]
+	// instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	[panel setAllowedFileTypes:fileTypes];
-	const NSInteger buttonClicked = [panel runModal];
-#else
-	const NSInteger buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel setAllowedFileTypes:fileTypes];
+		buttonClicked = [panel runModal];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes] );
+	}
 	
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		selectedFileURL = [[panel URLs] lastObject];
 		if(selectedFileURL == nil)

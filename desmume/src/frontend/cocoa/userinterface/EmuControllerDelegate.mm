@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2013-2018 DeSmuME Team
+	Copyright (C) 2013-2026 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -19,10 +19,15 @@
 #import "DisplayWindowController.h"
 #import "InputManager.h"
 #import "cheatWindowDelegate.h"
+#import "CheatDatabaseWindowController.h"
 #import "Slot2WindowDelegate.h"
 #import "MacAVCaptureTool.h"
 #import "MacScreenshotCaptureTool.h"
 #import "preferencesWindowDelegate.h"
+
+#import "CocoaAudioController.h"
+#import "CocoaDisplayView.h"
+#import "CocoaGraphicsController.h"
 
 #import "cocoa_globals.h"
 #import "cocoa_cheat.h"
@@ -31,9 +36,12 @@
 #import "cocoa_firmware.h"
 #import "cocoa_GPU.h"
 #import "cocoa_input.h"
-#import "cocoa_output.h"
 #import "cocoa_rom.h"
 #import "cocoa_slot2.h"
+
+#if HAVE_OSAVAILABLE && defined(MAC_OS_X_VERSION_10_14) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_14)
+	#import <AVFoundation/AVFoundation.h>
+#endif
 
 @implementation EmuControllerDelegate
 
@@ -41,8 +49,7 @@
 
 @synthesize currentRom;
 @dynamic cdsFirmware;
-@dynamic cdsSpeaker;
-@synthesize cdsCheats;
+@synthesize audioController;
 
 @synthesize cheatWindowDelegate;
 @synthesize screenshotCaptureToolDelegate;
@@ -51,12 +58,13 @@
 @synthesize firmwarePanelController;
 @synthesize romInfoPanelController;
 @synthesize cdsCoreController;
+@synthesize cdsGraphicsController;
 @synthesize cdsSoundController;
 @synthesize cheatWindowController;
-@synthesize cheatListController;
-@synthesize cheatDatabaseController;
 @synthesize slot2WindowController;
 @synthesize inputDeviceListController;
+
+@synthesize cheatDatabaseRecentsMenu;
 
 @synthesize romInfoPanel;
 
@@ -77,19 +85,30 @@
 
 @synthesize iconExecute;
 @synthesize iconPause;
-@synthesize iconSpeedNormal;
-@synthesize iconSpeedDouble;
+@synthesize iconSpeed1x;
+@synthesize iconSpeed2x;
+@synthesize iconSpeed3x;
+@synthesize iconSpeed4x;
+@synthesize iconSpeed5x;
+@synthesize iconSpeed6x;
+@synthesize iconSpeed7x;
+@synthesize iconSpeed8x;
+@synthesize iconSpeed9x;
+@synthesize iconSpeed10x;
+@synthesize iconSpeedLimiterEnable;
+@synthesize iconSpeedLimiterDisable;
 
 @synthesize lastSetSpeedScalar;
 
+@synthesize isRunningDarkMode;
 @synthesize isWorking;
 @synthesize isRomLoading;
 @synthesize statusText;
 @synthesize isHardwareMicAvailable;
 @synthesize currentMicGainValue;
-@dynamic currentVolumeValue;
+@synthesize micStatusTooltip;
 @synthesize currentMicStatusIcon;
-@synthesize currentVolumeIcon;
+@synthesize ndsMicLevelIndicator;
 
 @synthesize isShowingSaveStateDialog;
 @synthesize isShowingFileMigrationDialog;
@@ -111,11 +130,12 @@
 		return nil;
 	}
 	
-	spinlockFirmware = OS_SPINLOCK_INIT;
-	spinlockSpeaker = OS_SPINLOCK_INIT;
+	_unfairlockFirmware = apple_unfairlock_create();
 	
 	mainWindow = nil;
 	windowList = [[NSMutableArray alloc] initWithCapacity:32];
+	
+	isRunningDarkMode = [CocoaDSUtil determineDarkModeAppearance];
 	
 	_displayRotationPanelTitle = nil;
 	_displaySeparationPanelTitle = nil;
@@ -124,8 +144,7 @@
 	
 	currentRom = nil;
 	cdsFirmware = nil;
-	cdsSpeaker = nil;
-	dummyCheatList = nil;
+	audioController = [[CocoaAudioController alloc] init];
 	
 	isSaveStateEdited = NO;
 	isShowingSaveStateDialog = NO;
@@ -140,31 +159,37 @@
 	lastSetSpeedScalar = 1.0f;
 	isHardwareMicAvailable = NO;
 	currentMicGainValue = 0.0f;
-	isSoundMuted = NO;
-	lastSetVolumeValue = MAX_VOLUME;
 	
-	iconExecute				= [[NSImage imageNamed:@"Icon_Execute_420x420"] retain];
-	iconPause				= [[NSImage imageNamed:@"Icon_Pause_420x420"] retain];
-	iconSpeedNormal			= [[NSImage imageNamed:@"Icon_Speed1x_420x420"] retain];
-	iconSpeedDouble			= [[NSImage imageNamed:@"Icon_Speed2x_420x420"] retain];
+	iconExecute           = [[NSImage imageNamed:@"Icon_Execute_32x32"] retain];
+	iconPause             = [[NSImage imageNamed:@"Icon_Pause_32x32"] retain];
 	
-	iconMicDisabled			= [[NSImage imageNamed:@"Icon_MicrophoneBlack_256x256"] retain];
-	iconMicIdle				= [[NSImage imageNamed:@"Icon_MicrophoneDarkGreen_256x256"] retain];
-	iconMicActive			= [[NSImage imageNamed:@"Icon_MicrophoneGreen_256x256"] retain];
-	iconMicInClip			= [[NSImage imageNamed:@"Icon_MicrophoneRed_256x256"] retain];
-	iconMicManualOverride	= [[NSImage imageNamed:@"Icon_MicrophoneGray_256x256"] retain];
+	iconSpeed1x           = [[NSImage imageNamed:@"Icon_Speed_1x_32x32"] retain];
+	iconSpeed2x           = [[NSImage imageNamed:@"Icon_Speed_2x_32x32"] retain];
+	iconSpeed3x           = [[NSImage imageNamed:@"Icon_Speed_3x_32x32"] retain];
+	iconSpeed4x           = [[NSImage imageNamed:@"Icon_Speed_4x_32x32"] retain];
+	iconSpeed5x           = [[NSImage imageNamed:@"Icon_Speed_5x_32x32"] retain];
+	iconSpeed6x           = [[NSImage imageNamed:@"Icon_Speed_6x_32x32"] retain];
+	iconSpeed7x           = [[NSImage imageNamed:@"Icon_Speed_7x_32x32"] retain];
+	iconSpeed8x           = [[NSImage imageNamed:@"Icon_Speed_8x_32x32"] retain];
+	iconSpeed9x           = [[NSImage imageNamed:@"Icon_Speed_9x_32x32"] retain];
+	iconSpeed10x          = [[NSImage imageNamed:@"Icon_Speed_10x_32x32"] retain];
 	
-	iconVolumeFull			= [[NSImage imageNamed:@"Icon_VolumeFull_16x16"] retain];
-	iconVolumeTwoThird		= [[NSImage imageNamed:@"Icon_VolumeTwoThird_16x16"] retain];
-	iconVolumeOneThird		= [[NSImage imageNamed:@"Icon_VolumeOneThird_16x16"] retain];
-	iconVolumeMute			= [[NSImage imageNamed:@"Icon_VolumeMute_16x16"] retain];
+	iconSpeedLimiterEnable  = [[NSImage imageNamed:@"Icon_SpeedLimiterEnable_32x32"] retain];
+	iconSpeedLimiterDisable = [[NSImage imageNamed:@"Icon_SpeedLimiterDisable_32x32"] retain];
+	
+	iconMicDisabled       = [[NSImage imageNamed:@"Icon_MicrophoneBlack_256x256"] retain];
+	iconMicDisabledDM     = [[NSImage imageNamed:@"Icon_MicrophoneOff_DarkMode_256x256"] retain];
+	iconMicIdle           = [[NSImage imageNamed:@"Icon_MicrophoneDarkGreen_256x256"] retain];
+	iconMicIdleNoHardware = [[NSImage imageNamed:@"Icon_MicrophoneIdleNoHardware_256x256"] retain];
+	iconMicActive         = [[NSImage imageNamed:@"Icon_MicrophoneGreen_256x256"] retain];
+	iconMicInClip         = [[NSImage imageNamed:@"Icon_MicrophoneRed_256x256"] retain];
+	iconMicManualOverride = [[NSImage imageNamed:@"Icon_MicrophoneGray_256x256"] retain];
 	
 	isWorking = NO;
 	isRomLoading = NO;
-	statusText = NSSTRING_STATUS_READY;
-	currentVolumeValue = MAX_VOLUME;
-	currentMicStatusIcon = [iconMicDisabled retain];
-	currentVolumeIcon = [iconVolumeFull retain];
+	statusText = [[NSAttributedString alloc] initWithString:NSSTRING_STATUS_READY];
+	micStatusTooltip = @"";
+	currentMicStatusIcon = (isRunningDarkMode) ? [iconMicDisabledDM retain] : [iconMicDisabled retain];
 	
 	[[NSNotificationCenter defaultCenter] addObserver:self
 											 selector:@selector(loadRomDidFinish:)
@@ -176,6 +201,16 @@
 												 name:@"org.desmume.DeSmuME.handleNDSError"
 											   object:nil];
 	
+	[[NSNotificationCenter defaultCenter] addObserver:self
+											 selector:@selector(handleEmulatorExecutionState:)
+												 name:@"org.desmume.DeSmuME.handleEmulatorExecutionState"
+											   object:nil];
+	
+	[[NSNotificationCenter defaultCenter] addObserver:self
+											 selector:@selector(updateCheatDatabaseRecentsMenu:)
+												 name:@"org.desmume.DeSmuME.updateCheatDatabaseRecentsMenu"
+											   object:nil];
+	
 	return self;
 }
 
@@ -185,37 +220,45 @@
 	
 	[iconExecute release];
 	[iconPause release];
-	[iconSpeedNormal release];
-	[iconSpeedDouble release];
+	
+	[iconSpeed1x release];
+	[iconSpeed2x release];
+	[iconSpeed3x release];
+	[iconSpeed4x release];
+	[iconSpeed5x release];
+	[iconSpeed6x release];
+	[iconSpeed7x release];
+	[iconSpeed8x release];
+	[iconSpeed9x release];
+	[iconSpeed10x release];
+	[iconSpeedLimiterEnable release];
+	[iconSpeedLimiterDisable release];
 	
 	[iconMicDisabled release];
+	[iconMicDisabledDM release];
 	[iconMicIdle release];
+	[iconMicIdleNoHardware release];
 	[iconMicActive release];
 	[iconMicInClip release];
 	[iconMicManualOverride release];
 	
-	[iconVolumeFull release];
-	[iconVolumeTwoThird release];
-	[iconVolumeOneThird release];
-	[iconVolumeMute release];
-	
 	[[self currentRom] release];
 	[self setCurrentRom:nil];
 	
-	[self setCdsCheats:nil];
-	[self setCdsSpeaker:nil];
-	
 	[self setIsWorking:NO];
-	[self setStatusText:@""];
-	[self setCurrentVolumeValue:0.0f];
-	[self setCurrentVolumeIcon:nil];
+	[self setStatusText:nil];
 	
 	[romInfoPanelController setContent:[CocoaDSRom romNotLoadedBindings]];
 	[cdsSoundController setContent:nil];
+	[cdsGraphicsController setContent:nil];
 	[firmwarePanelController setContent:nil];
 	
 	[self setMainWindow:nil];
 	[windowList release];
+	
+	[audioController release];
+	
+	apple_unfairlock_destroy(_unfairlockFirmware);
 	
 	[super dealloc];
 }
@@ -224,11 +267,11 @@
 
 - (void) setCdsFirmware:(CocoaDSFirmware *)theFirmware
 {
-	OSSpinLockLock(&spinlockFirmware);
+	apple_unfairlock_lock(_unfairlockFirmware);
 	
 	if (theFirmware == cdsFirmware)
 	{
-		OSSpinLockUnlock(&spinlockFirmware);
+		apple_unfairlock_unlock(_unfairlockFirmware);
 		return;
 	}
 	
@@ -245,96 +288,38 @@
 	[cdsFirmware release];
 	cdsFirmware = theFirmware;
 	
-	OSSpinLockUnlock(&spinlockFirmware);
+	apple_unfairlock_unlock(_unfairlockFirmware);
 }
 
 - (CocoaDSFirmware *) cdsFirmware
 {
-	OSSpinLockLock(&spinlockFirmware);
+	apple_unfairlock_lock(_unfairlockFirmware);
 	CocoaDSFirmware *theFirmware = cdsFirmware;
-	OSSpinLockUnlock(&spinlockFirmware);
+	apple_unfairlock_unlock(_unfairlockFirmware);
 	
 	return theFirmware;
-}
-
-- (void) setCdsSpeaker:(CocoaDSSpeaker *)theSpeaker
-{
-	OSSpinLockLock(&spinlockSpeaker);
-	
-	if (theSpeaker == cdsSpeaker)
-	{
-		OSSpinLockUnlock(&spinlockSpeaker);
-		return;
-	}
-	
-	if (theSpeaker != nil)
-	{
-		[theSpeaker retain];
-	}
-	
-	[cdsSoundController setContent:[theSpeaker property]];
-	
-	[cdsSpeaker release];
-	cdsSpeaker = theSpeaker;
-	
-	OSSpinLockUnlock(&spinlockSpeaker);
-}
-
-- (CocoaDSSpeaker *) cdsSpeaker
-{
-	OSSpinLockLock(&spinlockSpeaker);
-	CocoaDSSpeaker *theSpeaker = cdsSpeaker;
-	OSSpinLockUnlock(&spinlockSpeaker);
-	
-	return theSpeaker;
-}
-
-- (void) setCurrentVolumeValue:(float)vol
-{
-	currentVolumeValue = vol;
-	
-	// Update the icon.
-	NSImage *currentImage = [self currentVolumeIcon];
-	NSImage *newImage = nil;
-	if (vol <= 0.0f)
-	{
-		newImage = iconVolumeMute;
-	}
-	else if (vol > 0.0f && vol <= VOLUME_THRESHOLD_LOW)
-	{
-		newImage = iconVolumeOneThird;
-		isSoundMuted = NO;
-		lastSetVolumeValue = vol;
-	}
-	else if (vol > VOLUME_THRESHOLD_LOW && vol <= VOLUME_THRESHOLD_HIGH)
-	{
-		newImage = iconVolumeTwoThird;
-		isSoundMuted = NO;
-		lastSetVolumeValue = vol;
-	}
-	else
-	{
-		newImage = iconVolumeFull;
-		isSoundMuted = NO;
-		lastSetVolumeValue = vol;
-	}
-	
-	if (newImage != currentImage)
-	{
-		[self setCurrentVolumeIcon:newImage];
-	}
-}
-
-- (float) currentVolumeValue
-{
-	return currentVolumeValue;
 }
 
 #pragma mark IBActions
 
 - (IBAction) newDisplayWindow:(id)sender
 {
-	DisplayWindowController *newWindowController = [[DisplayWindowController alloc] initWithWindowNibName:@"DisplayWindow" emuControlDelegate:self];
+	ClientDisplayPresenterProperties userDefaultsViewProps;
+	userDefaultsViewProps.mode        = (ClientDisplayMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_Mode"];
+	userDefaultsViewProps.layout      = (ClientDisplayLayout)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Orientation"];
+	userDefaultsViewProps.order       = (ClientDisplayOrder)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Order"];
+	userDefaultsViewProps.gapScale    = ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayViewCombo_Gap"] / 100.0);
+	userDefaultsViewProps.rotation    = [[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Rotation"];
+	userDefaultsViewProps.screenScale = ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Size"] / 100.0);
+	ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(userDefaultsViewProps, userDefaultsViewProps.screenScale, 1.0);
+	
+	const BOOL isShowingStatusBar = [[NSUserDefaults standardUserDefaults] boolForKey:@"DisplayView_ShowStatusBar"];
+	
+	DisplayWindowController *newWindowController = [[DisplayWindowController alloc] initWithWindowNibName:@"DisplayWindow"
+																					   emuControlDelegate:self
+																						   viewProperties:userDefaultsViewProps
+																						  isMinSizeNormal:YES
+																					   isShowingStatusBar:isShowingStatusBar];
 	
 	[newWindowController window]; // Just reference the window to force the nib to load.
 	[[newWindowController view] setAllowViewUpdates:YES];
@@ -343,7 +328,8 @@
 	const BOOL useVerticalSync = ([[newWindowController view] layer] != nil) || [cdsCore isFrameSkipEnabled] || (([cdsCore speedScalar] < 1.03f) && [cdsCore isSpeedLimitEnabled]);
 	[[newWindowController view] setUseVerticalSync:useVerticalSync];
 	
-	[[[newWindowController view] cdsVideoOutput] handleReloadReprocessRedraw];
+	MacDisplayViewOutput *dvo = [[newWindowController view] displayViewOutput];
+	dvo->Dispatch(MESSAGE_RELOAD_REPROCESS_REDRAW);
 	[[newWindowController window] makeKeyAndOrderFront:self];
 	[[newWindowController window] makeMainWindow];
 }
@@ -356,6 +342,7 @@
 	}
 	
 	NSURL *selectedFile = nil;
+	NSInteger buttonClicked = 0;
 	
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	[panel setCanChooseDirectories:NO];
@@ -365,16 +352,24 @@
 	[panel setTitle:NSSTRING_TITLE_OPEN_ROM_PANEL];
 	NSArray *fileTypes = [NSArray arrayWithObjects:@FILE_EXT_ROM_DS, @FILE_EXT_ROM_GBA, nil]; 
 	
-	// The NSOpenPanel method -(NSInt)runModalForDirectory:file:types:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSOpenPanel setAllowedFileTypes:] and [NSOpenPanel runModal]
+	// are available in Leopard, the allowedFileTypes property is ignored on
+	// that version of macOS. To maintain compatibility with Leopard, we need
+	// to call the deprecated method [NSOpenPanel runModalForDirectory:file:types]
+	// instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	[panel setAllowedFileTypes:fileTypes];
-	const NSInteger buttonClicked = [panel runModal];
-#else
-	const NSInteger buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel setAllowedFileTypes:fileTypes];
+		buttonClicked = [panel runModal];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes] );
+	}
 	
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		selectedFile = [[panel URLs] lastObject];
 		if(selectedFile == nil)
@@ -415,6 +410,7 @@
 - (IBAction) openEmuSaveState:(id)sender
 {
 	NSURL *selectedFile = nil;
+	NSInteger buttonClicked = 0;
 	
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	[panel setCanChooseDirectories:NO];
@@ -424,16 +420,24 @@
 	[panel setTitle:NSSTRING_TITLE_OPEN_STATE_FILE_PANEL];
 	NSArray *fileTypes = [NSArray arrayWithObjects:@FILE_EXT_SAVE_STATE, nil];
 	
-	// The NSOpenPanel method -(NSInt)runModalForDirectory:file:types:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSOpenPanel setAllowedFileTypes:] and [NSOpenPanel runModal]
+	// are available in Leopard, the allowedFileTypes property is ignored on
+	// that version of macOS. To maintain compatibility with Leopard, we need
+	// to call the deprecated method [NSOpenPanel runModalForDirectory:file:types]
+	// instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	[panel setAllowedFileTypes:fileTypes];
-	const NSInteger buttonClicked = [panel runModal];
-#else
-	const NSInteger buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel setAllowedFileTypes:fileTypes];
+		buttonClicked = [panel runModal];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes] );
+	}
 	
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		selectedFile = [[panel URLs] lastObject];
 		if(selectedFile == nil)
@@ -451,7 +455,7 @@
 	const BOOL isStateLoaded = [CocoaDSFile loadState:selectedFile];
 	if (!isStateLoaded)
 	{
-		[self setStatusText:NSSTRING_STATUS_SAVESTATE_LOADING_FAILED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_LOADING_FAILED];
 		[self restoreCoreState];
 		return;
 	}
@@ -462,7 +466,7 @@
 		[[windowController window] setDocumentEdited:isSaveStateEdited];
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_SAVESTATE_LOADED];
+	[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_LOADED];
 	[self restoreCoreState];
 	
 	[self setCurrentSaveStateURL:selectedFile];
@@ -477,7 +481,7 @@
 		const BOOL isStateSaved = [CocoaDSFile saveState:[self currentSaveStateURL]];
 		if (!isStateSaved)
 		{
-			[self setStatusText:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
+			[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
 			return;
 		}
 		
@@ -487,7 +491,7 @@
 			[[windowController window] setDocumentEdited:isSaveStateEdited];
 		}
 		
-		[self setStatusText:NSSTRING_STATUS_SAVESTATE_SAVED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_SAVED];
 		[self restoreCoreState];
 	}
 	else
@@ -502,17 +506,24 @@
 	[panel setCanCreateDirectories:YES];
 	[panel setTitle:NSSTRING_TITLE_SAVE_STATE_FILE_PANEL];
 	
-	// The NSSavePanel method -(void)setRequiredFileType:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSSavePanel setAllowedFileTypes:] is available in Leopard, the
+	// allowedFileTypes property is ignored on that version of macOS. To maintain
+	// compatibility with Leopard, we need to call the deprecated method
+	// [NSSavePanel setRequiredFileType:] instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	NSArray *fileTypes = [NSArray arrayWithObjects:@FILE_EXT_SAVE_STATE, nil];
-	[panel setAllowedFileTypes:fileTypes];
-#else
-	[panel setRequiredFileType:@FILE_EXT_SAVE_STATE];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		NSArray *fileTypes = [NSArray arrayWithObjects:@FILE_EXT_SAVE_STATE, nil];
+		[panel setAllowedFileTypes:fileTypes];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( [panel setRequiredFileType:@FILE_EXT_SAVE_STATE] );
+	}
 	
 	const NSInteger buttonClicked = [panel runModal];
-	if(buttonClicked == NSOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		NSURL *saveFileURL = [panel URL];
 		
@@ -521,7 +532,7 @@
 		const BOOL isStateSaved = [CocoaDSFile saveState:saveFileURL];
 		if (!isStateSaved)
 		{
-			[self setStatusText:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
+			[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
 			return;
 		}
 		
@@ -531,7 +542,7 @@
 			[[windowController window] setDocumentEdited:isSaveStateEdited];
 		}
 		
-		[self setStatusText:NSSTRING_STATUS_SAVESTATE_SAVED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_SAVED];
 		[self restoreCoreState];
 		
 		[self setCurrentSaveStateURL:saveFileURL];
@@ -550,7 +561,7 @@
 	const BOOL isStateLoaded = [CocoaDSFile loadState:[self currentSaveStateURL]];
 	if (!isStateLoaded)
 	{
-		[self setStatusText:NSSTRING_STATUS_SAVESTATE_REVERTING_FAILED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_REVERTING_FAILED];
 		return;
 	}
 	
@@ -560,7 +571,7 @@
 		[[windowController window] setDocumentEdited:isSaveStateEdited];
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_SAVESTATE_REVERTED];
+	[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_REVERTED];
 	[self restoreCoreState];
 }
 
@@ -577,6 +588,7 @@
 - (IBAction) openReplay:(id)sender
 {
 	NSURL *selectedFile = nil;
+	NSInteger buttonClicked = 0;
 	
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	[panel setCanChooseDirectories:NO];
@@ -586,16 +598,24 @@
 	[panel setTitle:@"Load Replay"];
 	NSArray *fileTypes = [NSArray arrayWithObjects:@"dsm", nil];
 	
-	// The NSOpenPanel method -(NSInt)runModalForDirectory:file:types:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSOpenPanel setAllowedFileTypes:] and [NSOpenPanel runModal]
+	// are available in Leopard, the allowedFileTypes property is ignored on
+	// that version of macOS. To maintain compatibility with Leopard, we need
+	// to call the deprecated method [NSOpenPanel runModalForDirectory:file:types]
+	// instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	[panel setAllowedFileTypes:fileTypes];
-	const NSInteger buttonClicked = [panel runModal];
-#else
-	const NSInteger buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel setAllowedFileTypes:fileTypes];
+		buttonClicked = [panel runModal];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes] );
+	}
 	
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		selectedFile = [[panel URLs] lastObject];
 		if(selectedFile == nil)
@@ -605,7 +625,7 @@
 		
 		[self pauseCore];
 		const BOOL isMovieLoaded = [CocoaDSFile loadReplay:selectedFile];
-		[self setStatusText:(isMovieLoaded) ? @"Replay loaded successfully." : @"Replay loading failed!"];
+		[self setStatusTextWithString:(isMovieLoaded) ? NSSTRING_STATUS_REPLAY_LOADED : NSSTRING_STATUS_REPLAY_LOADING_FAILED];
 		[self restoreCoreState];
 	}
 }
@@ -616,17 +636,24 @@
 	[panel setCanCreateDirectories:YES];
 	[panel setTitle:@"Record Replay"];
 	
-	// The NSSavePanel method -(void)setRequiredFileType:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSSavePanel setAllowedFileTypes:] is available in Leopard, the
+	// allowedFileTypes property is ignored on that version of macOS. To maintain
+	// compatibility with Leopard, we need to call the deprecated method
+	// [NSSavePanel setRequiredFileType:] instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	NSArray *fileTypes = [NSArray arrayWithObjects:@"dsm", nil];
-	[panel setAllowedFileTypes:fileTypes];
-#else
-	[panel setRequiredFileType:@"dsm"];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		NSArray *fileTypes = [NSArray arrayWithObjects:@"dsm", nil];
+		[panel setAllowedFileTypes:fileTypes];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( [panel setRequiredFileType:@"dsm"] );
+	}
 	
 	const NSInteger buttonClicked = [panel runModal];
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		NSURL *fileURL = [panel URL];
 		if(fileURL == nil)
@@ -638,12 +665,12 @@
 		CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 		NSURL *sramURL = [CocoaDSFile fileURLFromRomURL:[[self currentRom] fileURL] toKind:@"ROM Save"];
 		
-		NSFileManager *fileManager = [[NSFileManager alloc] init];
-		const BOOL exists = [fileManager isReadableFileAtPath:[sramURL path]];
-		[fileManager release];
+		//NSFileManager *fileManager = [[NSFileManager alloc] init];
+		//const BOOL exists = [fileManager isReadableFileAtPath:[sramURL path]];
+		//[fileManager release];
 		
 		const BOOL isMovieStarted = [cdsCore startReplayRecording:fileURL sramURL:sramURL];
-		[self setStatusText:(isMovieStarted) ? @"Replay recording started." : @"Replay creation failed!"];
+		[self setStatusTextWithString:(isMovieStarted) ? NSSTRING_STATUS_REPLAY_RECORDING_STARTED : NSSTRING_STATUS_REPLAY_CREATION_FAILED];
 		[self restoreCoreState];
 	}
 }
@@ -654,13 +681,14 @@
 	
 	[self pauseCore];
 	[cdsCore stopReplay];
-	[self setStatusText:@"Replay stopped."];
+	[self setStatusTextWithString:NSSTRING_STATUS_REPLAY_STOPPED];
 	[self restoreCoreState];
 }
 
 - (IBAction) importRomSave:(id)sender
 {
 	NSURL *selectedFile = nil;
+	NSInteger buttonClicked = 0;
 	
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	[panel setCanChooseDirectories:NO];
@@ -677,16 +705,24 @@
 	
 	[self pauseCore];
 	
-	// The NSOpenPanel method -(NSInt)runModalForDirectory:file:types:
-	// is deprecated in Mac OS X v10.6.
+	// While [NSOpenPanel setAllowedFileTypes:] and [NSOpenPanel runModal]
+	// are available in Leopard, the allowedFileTypes property is ignored on
+	// that version of macOS. To maintain compatibility with Leopard, we need
+	// to call the deprecated method [NSOpenPanel runModalForDirectory:file:types]
+	// instead.
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
-	[panel setAllowedFileTypes:fileTypes];
-	const NSInteger buttonClicked = [panel runModal];
-#else
-	const NSInteger buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel setAllowedFileTypes:fileTypes];
+		buttonClicked = [panel runModal];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( buttonClicked = [panel runModalForDirectory:nil file:nil types:fileTypes] );
+	}
 	
-	if (buttonClicked == NSFileHandlingPanelOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		selectedFile = [[panel URLs] lastObject];
 		if(selectedFile == nil)
@@ -695,7 +731,7 @@
 		}
 		
 		const BOOL isRomSaveImported = [CocoaDSFile importRomSave:selectedFile];
-		[self setStatusText:(isRomSaveImported) ? NSSTRING_STATUS_ROM_SAVE_IMPORTED : NSSTRING_STATUS_ROM_SAVE_IMPORT_FAILED];
+		[self setStatusTextWithString:(isRomSaveImported) ? NSSTRING_STATUS_ROM_SAVE_IMPORTED : NSSTRING_STATUS_ROM_SAVE_IMPORT_FAILED];
 	}
 	
 	[self restoreCoreState];
@@ -711,17 +747,115 @@
 	[self pauseCore];
 	
 	const NSInteger buttonClicked = [panel runModal];
-	if(buttonClicked == NSOKButton)
+	if (buttonClicked == GUI_RESPONSE_OK)
 	{
 		NSURL *romSaveURL = [CocoaDSFile fileURLFromRomURL:[[self currentRom] fileURL] toKind:@"ROM Save"];
 		if (romSaveURL != nil)
 		{
 			const BOOL isRomSaveExported = [CocoaDSFile exportRomSaveToURL:[panel URL] romSaveURL:romSaveURL fileType:[self selectedExportRomSaveID]];
-			[self setStatusText:(isRomSaveExported) ? NSSTRING_STATUS_ROM_SAVE_EXPORTED : NSSTRING_STATUS_ROM_SAVE_EXPORT_FAILED];
+			[self setStatusTextWithString:(isRomSaveExported) ? NSSTRING_STATUS_ROM_SAVE_EXPORTED : NSSTRING_STATUS_ROM_SAVE_EXPORT_FAILED];
 		}
 	}
 	
 	[self restoreCoreState];
+}
+
+- (IBAction) openCheatDatabaseFile:(id)sender
+{
+	CheatDatabaseWindowController *newWindowController = [[CheatDatabaseWindowController alloc] initWithWindowNibName:@"CheatDatabaseViewer" delegate:cheatWindowDelegate];
+	[newWindowController window]; // Just reference the window to force the NSWindow object to load.
+	
+	[[newWindowController window] makeKeyAndOrderFront:sender];
+	[[newWindowController window] makeMainWindow];
+	[newWindowController openFile:sender];
+}
+
+- (IBAction) clearCheatDatabaseRecents:(id)sender
+{
+	NSArray *menuItemList = [cheatDatabaseRecentsMenu itemArray];
+	
+	for (NSMenuItem *menuItem in menuItemList)
+	{
+		if ( ([menuItem action] == @selector(openRecentCheatDatabase:)) || [menuItem isSeparatorItem] )
+		{
+			[cheatDatabaseRecentsMenu removeItem:menuItem];
+		}
+	}
+	
+	NSArray *emptyArray = [[[NSArray alloc] init] autorelease];
+	[[NSUserDefaults standardUserDefaults] setObject:emptyArray forKey:@"CheatDatabase_RecentFilePath"];
+	
+	// Also remove the legacy setting.
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"R4Cheat_DatabasePath"];
+}
+
+- (IBAction) openRecentCheatDatabase:(id)sender
+{
+	CheatDatabaseWindowController *newWindowController = [[CheatDatabaseWindowController alloc] initWithWindowNibName:@"CheatDatabaseViewer" delegate:cheatWindowDelegate];
+	[newWindowController window]; // Just reference the window to force the NSWindow object to load.
+	
+	[[newWindowController window] makeKeyAndOrderFront:self];
+	[[newWindowController window] makeMainWindow];
+	
+	NSArray *recentDBFilePathsList = [[NSUserDefaults standardUserDefaults] arrayForKey:@"CheatDatabase_RecentFilePath"];
+	NSInteger index = [CocoaDSUtil getIBActionSenderTag:sender];
+	NSDictionary *recentItem = (NSDictionary *)[recentDBFilePathsList objectAtIndex:index];
+	NSString *recentItemFilePath = nil;
+	
+	if (recentItem != nil)
+	{
+		NSNumber *compatibilityCheckNumber = (NSNumber *)[recentItem objectForKey:@"OptionIgnoreCompatibilityCheck"];
+		if (compatibilityCheckNumber != nil)
+		{
+			[newWindowController setIsOptionWarningSilenced:YES];
+			[newWindowController setIsCompatibilityCheckIgnored:[compatibilityCheckNumber boolValue]];
+			[newWindowController setIsOptionWarningSilenced:NO];
+		}
+		
+		// Set up the window properties.
+		NSString *windowFrameString = (NSString *)[recentItem objectForKey:@"WindowFrame"];
+		if (windowFrameString != nil)
+		{
+			[[newWindowController window] setFrameFromString:windowFrameString];
+		}
+		
+		NSNumber *windowSplitViewDividerPositionNumber = (NSNumber *)[recentItem objectForKey:@"WindowSplitViewDividerPosition"];
+		if (windowSplitViewDividerPositionNumber != nil)
+		{
+			CGFloat dividerPosition = [windowSplitViewDividerPositionNumber floatValue];
+			[[newWindowController splitView] setPosition:dividerPosition ofDividerAtIndex:0];
+		}
+		
+		// Check for the file's existence at its path, and then handle appropriately.
+		recentItemFilePath = (NSString *)[recentItem objectForKey:@"FilePath"];
+		NSFileManager *fileManager = [[NSFileManager alloc] init];
+		BOOL doesFileExist = [fileManager fileExistsAtPath:recentItemFilePath];
+		[fileManager release];
+		
+		if (!doesFileExist)
+		{
+			// If the file does not exist, then report the error to the user, and the remove the
+			// nonexistent file from the recents menu.
+			[newWindowController showErrorSheet:CheatSystemError_FileDoesNotExist];
+			
+			NSMutableArray *newRecentsList = [NSMutableArray arrayWithCapacity:[recentDBFilePathsList count]];
+			
+			for (NSDictionary *theItem in recentDBFilePathsList)
+			{
+				if (theItem != recentItem)
+				{
+					[newRecentsList addObject:theItem];
+				}
+			}
+			
+			[[NSUserDefaults standardUserDefaults] setObject:newRecentsList forKey:@"CheatDatabase_RecentFilePath"];
+			[self updateCheatDatabaseRecentsMenu:nil];
+			return;
+		}
+	}
+	
+	NSURL *dbFileURL = [NSURL fileURLWithPath:recentItemFilePath];
+	[newWindowController loadFileStart:dbFileURL];
 }
 
 - (IBAction) toggleExecutePause:(id)sender
@@ -764,6 +898,12 @@
 	[inputManager dispatchCommandUsingIBAction:_cmd sender:sender];
 }
 
+- (IBAction) framesToSkipSetting:(id)sender
+{
+	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	[cdsCore setFramesToSkipSetting:[CocoaDSUtil getIBActionSenderTag:sender]];
+}
+
 - (IBAction) toggleGPUState:(id)sender
 {
 	[inputManager dispatchCommandUsingIBAction:_cmd sender:sender];
@@ -786,7 +926,32 @@
 	[self setSelectedRomSaveTypeID:saveTypeID];
 	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
-	[cdsCore changeRomSaveType:saveTypeID];
+	[cdsCore execControl]->SetROMSaveTypeUserForce((int)saveTypeID);
+}
+
+- (IBAction) changeHostMicrophonePermission:(id)sender
+{
+#if HAVE_OSAVAILABLE && defined(MAC_OS_X_VERSION_10_14) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_14)
+	if (IsOSXVersionSupported(10, 14, 0))
+	{
+		if (@available(macOS 10.14, *))
+		{
+			[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL isAuthorized) {
+				if (isAuthorized)
+				{
+					puts("DeSmuME: User has just granted access to the microphone.");
+				}
+				
+				[self performSelectorOnMainThread:@selector(updateHostMicrophonePermissionStatus) withObject:nil waitUntilDone:NO];
+			}];
+		}
+	}
+	else
+#endif
+	{
+		puts("DeSmuME: User is not running macOS v10.14 Mojave or later -- microphone usage is automatically authorized.");
+		[self updateHostMicrophonePermissionStatus];
+	}
 }
 
 - (IBAction) toggleCheats:(id)sender
@@ -835,34 +1000,33 @@
 
 - (IBAction) changeVolume:(id)sender
 {
-	const float vol = [self currentVolumeValue];
-	[self setCurrentVolumeValue:vol];
-	[[self cdsSpeaker] setVolume:vol];
+	NSNumber *volumeNumber = [audioController volume];
+	[audioController setVolume:volumeNumber];
 }
 
 - (IBAction) changeAudioEngine:(id)sender
 {
-	[[self cdsSpeaker] setAudioOutputEngine:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[audioController setEngineIDValue:(int)[CocoaDSUtil getIBActionSenderTag:sender]];
 }
 
 - (IBAction) changeSpuAdvancedLogic:(id)sender
 {
-	[[self cdsSpeaker] setSpuAdvancedLogic:[CocoaDSUtil getIBActionSenderButtonStateBool:sender]];
+	[audioController setSpuAdvancedLogic:[CocoaDSUtil getIBActionSenderButtonStateBool:sender] ? YES : NO];
 }
 
 - (IBAction) changeSpuInterpolationMode:(id)sender
 {
-	[[self cdsSpeaker] setSpuInterpolationMode:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[audioController setSpuInterpolationModeIDValue:(SPUInterpolationMode)[CocoaDSUtil getIBActionSenderTag:sender]];
 }
 
 - (IBAction) changeSpuSyncMode:(id)sender
 {
-	[[self cdsSpeaker] setSpuSyncMode:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[audioController setSpuSyncModeIDValue:(ESynchMode)[CocoaDSUtil getIBActionSenderTag:sender]];
 }
 
 - (IBAction) changeSpuSyncMethod:(id)sender
 {
-	[[self cdsSpeaker] setSpuSyncMethod:[CocoaDSUtil getIBActionSenderTag:sender]];
+	[audioController setSpuSyncMethodIDValue:(ESynchMethod)[CocoaDSUtil getIBActionSenderTag:sender]];
 }
 
 - (IBAction) toggleAllDisplays:(id)sender
@@ -903,22 +1067,25 @@
 	[panel setAllowsMultipleSelection:NO];
 	[panel setTitle:@"Select R4 Directory"];
 	
-	// The NSOpenPanel/NSSavePanel method -(void)beginSheetForDirectory:file:types:modalForWindow:modalDelegate:didEndSelector:contextInfo
-	// is deprecated in Mac OS X v10.6.
 #if MAC_OS_X_VERSION_MIN_REQUIRED > MAC_OS_X_VERSION_10_5
-	[panel beginSheetModalForWindow:slot1ManagerWindow
-				  completionHandler:^(NSInteger result) {
-					  [self didEndChooseSlot1R4Directory:panel returnCode:result contextInfo:nil];
-				  } ];
-#else
-	[panel beginSheetForDirectory:nil
-							 file:nil
-							types:nil
-				   modalForWindow:slot1ManagerWindow
-					modalDelegate:self
-				   didEndSelector:@selector(didEndChooseSlot1R4Directory:returnCode:contextInfo:)
-					  contextInfo:nil];
+	if (IsOSXVersionSupported(10, 6, 0))
+	{
+		[panel beginSheetModalForWindow:slot1ManagerWindow
+					  completionHandler:^(NSInteger result) {
+						  [self didEndChooseSlot1R4Directory:panel returnCode:(int)result contextInfo:nil];
+					  } ];
+	}
+	else
 #endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_6( [panel beginSheetForDirectory:nil
+																 file:nil
+																types:nil
+													   modalForWindow:slot1ManagerWindow
+														modalDelegate:self
+													   didEndSelector:@selector(didEndChooseSlot1R4Directory:returnCode:contextInfo:)
+														  contextInfo:nil] );
+	}
 }
 
 - (IBAction) slot1Eject:(id)sender
@@ -941,30 +1108,30 @@
 
 - (IBAction) writeDefaults3DRenderingSettings:(id)sender
 {
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
 	
 	// Force end of editing of any text fields.
 	[[(NSControl *)sender window] makeFirstResponder:nil];
 	
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] render3DRenderingEngine] forKey:@"Render3D_RenderingEngine"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DHighPrecisionColorInterpolation] forKey:@"Render3D_HighPrecisionColorInterpolation"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DEdgeMarking] forKey:@"Render3D_EdgeMarking"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DFog] forKey:@"Render3D_Fog"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DTextures] forKey:@"Render3D_Textures"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] render3DThreads] forKey:@"Render3D_Threads"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DLineHack] forKey:@"Render3D_LineHack"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] render3DMultisampleSize] forKey:@"Render3D_MultisampleSize"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] render3DTextureScalingFactor] forKey:@"Render3D_TextureScalingFactor"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DTextureDeposterize] forKey:@"Render3D_TextureDeposterize"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DTextureSmoothing] forKey:@"Render3D_TextureSmoothing"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] render3DFragmentSamplingHack] forKey:@"Render3D_FragmentSamplingHack"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] gpuScale] forKey:@"Render3D_ScalingFactor"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[cdsCore cdsGPU] gpuColorFormat] forKey:@"Render3D_ColorFormat"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController engine3DClientIndex] forKey:@"Render3D_RenderingEngine"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController highPrecisionColorInterpolationEnable] forKey:@"Render3D_HighPrecisionColorInterpolation"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController edgeMarkEnable] forKey:@"Render3D_EdgeMarking"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController fogEnable] forKey:@"Render3D_Fog"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController textureEnable] forKey:@"Render3D_Textures"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController render3DThreads] forKey:@"Render3D_Threads"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController lineHackEnable] forKey:@"Render3D_LineHack"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController multisampleSize] forKey:@"Render3D_MultisampleSize"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController textureScalingFactor] forKey:@"Render3D_TextureScalingFactor"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController textureDeposterizeEnable] forKey:@"Render3D_TextureDeposterize"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController textureSmoothingEnable] forKey:@"Render3D_TextureSmoothing"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController fragmentSamplingHackEnable] forKey:@"Render3D_FragmentSamplingHack"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController gpuScale] forKey:@"Render3D_ScalingFactor"];
+	[[NSUserDefaults standardUserDefaults] setInteger:[graphicsController gpuColorFormat] forKey:@"Render3D_ColorFormat"];
 	
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] openGLEmulateShadowPolygon] forKey:@"Render3D_OpenGL_EmulateShadowPolygon"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] openGLEmulateSpecialZeroAlphaBlending] forKey:@"Render3D_OpenGL_EmulateSpecialZeroAlphaBlending"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] openGLEmulateNDSDepthCalculation] forKey:@"Render3D_OpenGL_EmulateNDSDepthCalculation"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[cdsCore cdsGPU] openGLEmulateDepthLEqualPolygonFacing] forKey:@"Render3D_OpenGL_EmulateDepthLEqualPolygonFacing"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController shadowPolygonEnable] forKey:@"Render3D_OpenGL_EmulateShadowPolygon"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController specialZeroAlphaBlendingEnable] forKey:@"Render3D_OpenGL_EmulateSpecialZeroAlphaBlending"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController ndsDepthCalculationEnable] forKey:@"Render3D_OpenGL_EmulateNDSDepthCalculation"];
+	[[NSUserDefaults standardUserDefaults] setBool:[graphicsController depthLEqualPolygonFacingEnable] forKey:@"Render3D_OpenGL_EmulateDepthLEqualPolygonFacing"];
 	
 	[[NSUserDefaults standardUserDefaults] synchronize];
 }
@@ -1078,14 +1245,12 @@
 
 - (IBAction) writeDefaultsSoundSettings:(id)sender
 {
-	NSMutableDictionary *speakerBindings = (NSMutableDictionary *)[cdsSoundController content];
-	
-	[[NSUserDefaults standardUserDefaults] setFloat:[[speakerBindings valueForKey:@"volume"] floatValue] forKey:@"Sound_Volume"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[speakerBindings valueForKey:@"audioOutputEngine"] integerValue] forKey:@"Sound_AudioOutputEngine"];
-	[[NSUserDefaults standardUserDefaults] setBool:[[speakerBindings valueForKey:@"spuAdvancedLogic"] boolValue] forKey:@"SPU_AdvancedLogic"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[speakerBindings valueForKey:@"spuInterpolationMode"] integerValue] forKey:@"SPU_InterpolationMode"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[speakerBindings valueForKey:@"spuSyncMode"] integerValue] forKey:@"SPU_SyncMode"];
-	[[NSUserDefaults standardUserDefaults] setInteger:[[speakerBindings valueForKey:@"spuSyncMethod"] integerValue] forKey:@"SPU_SyncMethod"];
+	[[NSUserDefaults standardUserDefaults] setFloat:[audioController volumeValue] forKey:@"Sound_Volume"];
+	[[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)[audioController engineIDValue] forKey:@"Sound_AudioOutputEngine"];
+	[[NSUserDefaults standardUserDefaults] setBool:[audioController spuAdvancedLogic] forKey:@"SPU_AdvancedLogic"];
+	[[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)[audioController spuInterpolationModeIDValue] forKey:@"SPU_InterpolationMode"];
+	[[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)[audioController spuSyncModeIDValue] forKey:@"SPU_SyncMode"];
+	[[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)[audioController spuSyncMethodIDValue] forKey:@"SPU_SyncMethod"];
 	
 	[[NSUserDefaults standardUserDefaults] synchronize];
 }
@@ -1105,10 +1270,20 @@
 	NSWindow *sheet = [(NSControl *)sender window];
 	const NSInteger code = [(NSControl *)sender tag];
 	
-    [NSApp endSheet:sheet returnCode:code];
+	[CocoaDSUtil endSheet:sheet returnCode:code];
 }
 
 #pragma mark Class Methods
+
+- (void) setStatusTextWithString:(NSString *)theString
+{
+	[self setStatusText:[[[NSAttributedString alloc] initWithString:theString] autorelease]];
+}
+
+- (void) setStatusTextWithCString:(const char *)cString
+{
+	[self setStatusText:[[[NSAttributedString alloc] initWithString:[NSString stringWithCString:cString encoding:NSUTF8StringEncoding]] autorelease]];
+}
 
 - (void) cmdUpdateDSController:(const ClientCommandAttributes &)cmdAttr
 {
@@ -1120,13 +1295,8 @@
 	
 	for (DisplayWindowController *windowController in windowList)
 	{
-		[[[windowController view] cdsVideoOutput] setNDSFrameInfo:[cdsCore execControl]->GetNDSFrameInfo()];
-		[[[windowController view] cdsVideoOutput] hudUpdate];
-		
-		if ([[windowController view] isHUDInputVisible])
-		{
-			[[windowController view] clientDisplayView]->SetViewNeedsFlush();
-		}
+		MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+		dvo->SetNDSFrameInfoWithInputHint([cdsCore execControl]->GetNDSFrameInfo(), true);
 	}
 }
 
@@ -1143,13 +1313,8 @@
 	
 	for (DisplayWindowController *windowController in windowList)
 	{
-		[[[windowController view] cdsVideoOutput] setNDSFrameInfo:[cdsCore execControl]->GetNDSFrameInfo()];
-		[[[windowController view] cdsVideoOutput] hudUpdate];
-		
-		if ([[windowController view] isHUDInputVisible])
-		{
-			[[windowController view] clientDisplayView]->SetViewNeedsFlush();
-		}
+		MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+		dvo->SetNDSFrameInfoWithInputHint([cdsCore execControl]->GetNDSFrameInfo(), true);
 	}
 }
 
@@ -1165,13 +1330,8 @@
 		
 		for (DisplayWindowController *windowController in windowList)
 		{
-			[[[windowController view] cdsVideoOutput] setNDSFrameInfo:[cdsCore execControl]->GetNDSFrameInfo()];
-			[[[windowController view] cdsVideoOutput] hudUpdate];
-			
-			if ([[windowController view] isHUDInputVisible])
-			{
-				[[windowController view] clientDisplayView]->SetViewNeedsFlush();
-			}
+			MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+			dvo->SetNDSFrameInfoWithInputHint([cdsCore execControl]->GetNDSFrameInfo(), true);
 		}
 	}
 }
@@ -1232,7 +1392,7 @@
 	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	[[cdsCore cdsController] setAutohold:theState];
-	[self setStatusText:(theState) ? NSSTRING_STATUS_AUTOHOLD_SET : NSSTRING_STATUS_AUTOHOLD_SET_RELEASE];
+	[self setStatusTextWithString:(theState) ? NSSTRING_STATUS_AUTOHOLD_SET : NSSTRING_STATUS_AUTOHOLD_SET_RELEASE];
 }
 
 - (void) cmdAutoholdClear:(const ClientCommandAttributes &)cmdAttr
@@ -1244,7 +1404,7 @@
 	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	[[cdsCore cdsController] clearAutohold];
-	[self setStatusText:NSSTRING_STATUS_AUTOHOLD_CLEAR];
+	[self setStatusTextWithString:NSSTRING_STATUS_AUTOHOLD_CLEAR];
 	
 }
 
@@ -1278,7 +1438,7 @@
 	[self pauseCore];
 	
 	const BOOL isStateLoaded = [CocoaDSFile loadState:[NSURL fileURLWithPath:[saveStatePath stringByAppendingPathComponent:fileName]]];
-	[self setStatusText:(isStateLoaded) ? NSSTRING_STATUS_SAVESTATE_LOADED : NSSTRING_STATUS_SAVESTATE_LOADING_FAILED];
+	[self setStatusTextWithString:(isStateLoaded) ? NSSTRING_STATUS_SAVESTATE_LOADED : NSSTRING_STATUS_SAVESTATE_LOADING_FAILED];
 	
 	[self restoreCoreState];
 }
@@ -1293,14 +1453,14 @@
 	NSString *saveStatePath = [[CocoaDSFile saveStateURL] path];
 	if (saveStatePath == nil)
 	{
-		[self setStatusText:NSSTRING_STATUS_CANNOT_GENERATE_SAVE_PATH];
+		[self setStatusTextWithString:NSSTRING_STATUS_CANNOT_GENERATE_SAVE_PATH];
 		return;
 	}
 	
 	const BOOL isDirectoryCreated = [CocoaDSFile createUserAppSupportDirectory:@"States"];
 	if (!isDirectoryCreated)
 	{
-		[self setStatusText:NSSTRING_STATUS_CANNOT_CREATE_SAVE_DIRECTORY];
+		[self setStatusTextWithString:NSSTRING_STATUS_CANNOT_CREATE_SAVE_DIRECTORY];
 		return;
 	}
 	
@@ -1320,7 +1480,7 @@
 	[self pauseCore];
 	
 	const BOOL isStateSaved = [CocoaDSFile saveState:[NSURL fileURLWithPath:[saveStatePath stringByAppendingPathComponent:fileName]]];
-	[self setStatusText:(isStateSaved) ? NSSTRING_STATUS_SAVESTATE_SAVED : NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
+	[self setStatusTextWithString:(isStateSaved) ? NSSTRING_STATUS_SAVESTATE_SAVED : NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
 	
 	[self restoreCoreState];
 }
@@ -1382,12 +1542,141 @@
 	}
 }
 
-- (void) cmdHoldToggleSpeedScalar:(const ClientCommandAttributes &)cmdAttr
+- (void) cmdSetSpeedScalar:(const ClientCommandAttributes &)cmdAttr
 {
 	const float inputSpeedScalar = (cmdAttr.useInputForScalar) ? cmdAttr.input.scalar : cmdAttr.floatValue[0];
+	const SpeedLimitInputMode inputMode = (SpeedLimitInputMode)cmdAttr.intValue[0];
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	
-	[cdsCore setSpeedScalar:(cmdAttr.input.state == ClientInputDeviceState_Off) ? lastSetSpeedScalar : inputSpeedScalar];
+	switch (inputMode)
+	{
+		case SpeedLimitInputMode_LatchSingle:
+		{
+			if (cmdAttr.input.state != ClientInputDeviceState_On)
+			{
+				break;
+			}
+			
+			[cdsCore setSpeedScalar:([cdsCore speedScalar] == inputSpeedScalar) ? lastSetSpeedScalar : inputSpeedScalar];
+			break;
+		}
+			
+		case SpeedLimitInputMode_LatchList:
+		{
+			if (cmdAttr.input.state != ClientInputDeviceState_On)
+			{
+				break;
+			}
+			
+			const SpeedLimitInputList speedLimitListCount = (SpeedLimitInputList)cmdAttr.intValue[1];
+			const SpeedLimitInputList speedLimitListSelect = (SpeedLimitInputList)cmdAttr.intValue[2];
+			
+			switch (speedLimitListCount)
+			{
+				case SpeedLimitInputList1:
+				{
+					if (speedLimitListSelect == SpeedLimitInputList1)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[0]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList2];
+					}
+					else
+					{
+						[cdsCore setSpeedScalar:1.0f];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList1];
+					}
+					break;
+				}
+					
+				case SpeedLimitInputList2:
+				{
+					if (speedLimitListSelect == SpeedLimitInputList1)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[0]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList2];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList2)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[1]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList3];
+					}
+					else
+					{
+						[cdsCore setSpeedScalar:1.0f];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList1];
+					}
+					break;
+				}
+					
+				case SpeedLimitInputList3:
+				{
+					if (speedLimitListSelect == SpeedLimitInputList1)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[0]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList2];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList2)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[1]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList3];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList3)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[2]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList4];
+					}
+					else
+					{
+						[cdsCore setSpeedScalar:1.0f];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList1];
+					}
+					break;
+				}
+					
+				case SpeedLimitInputList4:
+				{
+					if (speedLimitListSelect == SpeedLimitInputList1)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[0]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList2];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList2)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[1]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList3];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList3)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[2]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList4];
+					}
+					else if (speedLimitListSelect == SpeedLimitInputList4)
+					{
+						[cdsCore setSpeedScalar:cmdAttr.floatValue[3]];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList4+1];
+					}
+					else
+					{
+						[cdsCore setSpeedScalar:1.0f];
+						[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList1];
+					}
+					break;
+				}
+					
+				default:
+					[cdsCore setSpeedScalar:1.0f];
+					[inputManager setMappedCommandAttributeIntValue:cmdAttr index:2 value:SpeedLimitInputList1];
+					break;
+			}
+			break;
+		}
+			
+		case SpeedLimitInputMode_Hold:
+		default:
+			[cdsCore setSpeedScalar:(cmdAttr.input.state == ClientInputDeviceState_Off) ? lastSetSpeedScalar : inputSpeedScalar];
+			break;
+	}
+	
 	[self setVerticalSyncForNonLayerBackedViews:nil];
 }
 
@@ -1403,13 +1692,13 @@
 	if ([cdsCore isSpeedLimitEnabled])
 	{
 		[cdsCore setIsSpeedLimitEnabled:NO];
-		[self setStatusText:NSSTRING_STATUS_SPEED_LIMIT_DISABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SPEED_LIMIT_DISABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"CoreControl_EnableSpeedLimit"];
 	}
 	else
 	{
 		[cdsCore setIsSpeedLimitEnabled:YES];
-		[self setStatusText:NSSTRING_STATUS_SPEED_LIMIT_ENABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_SPEED_LIMIT_ENABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"CoreControl_EnableSpeedLimit"];
 	}
 	
@@ -1428,13 +1717,13 @@
 	if ([cdsCore isFrameSkipEnabled])
 	{
 		[cdsCore setIsFrameSkipEnabled:NO];
-		[self setStatusText:NSSTRING_STATUS_AUTO_FRAME_SKIP_DISABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_AUTO_FRAME_SKIP_DISABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"CoreControl_EnableAutoFrameSkip"];
 	}
 	else
 	{
 		[cdsCore setIsFrameSkipEnabled:YES];
-		[self setStatusText:NSSTRING_STATUS_AUTO_FRAME_SKIP_ENABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_AUTO_FRAME_SKIP_ENABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"CoreControl_EnableAutoFrameSkip"];
 	}
 	
@@ -1453,13 +1742,13 @@
 	if ([cdsCore isCheatingEnabled])
 	{
 		[cdsCore setIsCheatingEnabled:NO];
-		[self setStatusText:NSSTRING_STATUS_CHEATS_DISABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_CHEATS_DISABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"CoreControl_EnableCheats"];
 	}
 	else
 	{
 		[cdsCore setIsCheatingEnabled:YES];
-		[self setStatusText:NSSTRING_STATUS_CHEATS_ENABLED];
+		[self setStatusTextWithString:NSSTRING_STATUS_CHEATS_ENABLED];
 		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"CoreControl_EnableCheats"];
 	}
 }
@@ -1537,7 +1826,7 @@
 		return;
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_EMULATOR_RESETTING];
+	[self setStatusTextWithString:NSSTRING_STATUS_EMULATOR_RESETTING];
 	[self setIsWorking:YES];
 	
 	for (DisplayWindowController *windowController in windowList)
@@ -1546,14 +1835,26 @@
 	}
 	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	
+	// If we're using an Advanscene database to set the save type, then set it now.
+	if ([self selectedRomSaveTypeID] == ROMSAVETYPE_AUTOMATIC)
+	{
+		const NSInteger saveTypeAdvsc = [[self currentRom] saveTypeAdvanscene];
+		if (saveTypeAdvsc != ROMSAVETYPE_UNASSIGNED)
+		{
+			[cdsCore execControl]->SetROMSaveTypeUserOnReset((int)saveTypeAdvsc);
+		}
+	}
+	
 	[cdsCore reset];
 	
 	for (DisplayWindowController *windowController in windowList)
 	{
-		[[[windowController view] cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
+		MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+		dvo->Dispatch(MESSAGE_RELOAD_REPROCESS_REDRAW);
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_EMULATOR_RESET];
+	[self setStatusTextWithString:NSSTRING_STATUS_EMULATOR_RESET];
 	[self setIsWorking:NO];
 	[self writeDefaultsSlot1Settings:nil];
 	
@@ -1570,22 +1871,16 @@
 		return;
 	}
 	
-	float vol = 0.0f;
-	
-	if (isSoundMuted)
+	if ([audioController isMuted])
 	{
-		isSoundMuted = NO;
-		vol = lastSetVolumeValue;
-		[self setStatusText:@"Sound unmuted."];
+		[audioController setMute:NO];
+		[self setStatusTextWithString:NSSTRING_STATUS_SOUND_UNMUTED];
 	}
 	else
 	{
-		isSoundMuted = YES;
-		[self setStatusText:@"Sound muted."];
+		[audioController setMute:YES];
+		[self setStatusTextWithString:NSSTRING_STATUS_SOUND_MUTED];
 	}
-
-	[self setCurrentVolumeValue:vol];
-	[[self cdsSpeaker] setVolume:vol];
 }
 
 - (void) cmdToggleGPUState:(const ClientCommandAttributes &)cmdAttr
@@ -1595,11 +1890,11 @@
 		return;
 	}
 	
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
 	const NSInteger bitNumber = (cmdAttr.useInputForObject) ? [CocoaDSUtil getIBActionSenderTag:(id)cmdAttr.input.object] : cmdAttr.intValue[0];
-	const UInt32 flagBit = [cdsCore.cdsGPU gpuStateFlags] ^ (1 << bitNumber);
+	const UInt32 flagBit = [graphicsController gpuStateFlags] ^ (1 << bitNumber);
 	
-	[cdsCore.cdsGPU setGpuStateFlags:flagBit];
+	[graphicsController setGpuStateFlags:flagBit];
 }
 
 - (BOOL) handleLoadRomByURL:(NSURL *)fileURL
@@ -1632,11 +1927,25 @@
 		[self setIsUserInterfaceBlockingExecution:YES];
 		[self setIsShowingFileMigrationDialog:YES];
 		
-		[NSApp beginSheet:saveFileMigrationSheet
-		   modalForWindow:[[windowList objectAtIndex:0] window]
-            modalDelegate:self
-		   didEndSelector:@selector(didEndFileMigrationSheet:returnCode:contextInfo:)
-			  contextInfo:fileURL];
+		NSWindow *window = [[windowList objectAtIndex:0] window];
+		
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+		if ([window respondsToSelector:@selector(beginSheet:completionHandler:)])
+		{
+			[window beginSheet:saveFileMigrationSheet
+			 completionHandler:^(NSModalResponse response) {
+				[self didEndFileMigrationSheet:nil returnCode:response contextInfo:fileURL];
+			} ];
+		}
+		else
+#endif
+		{
+			SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:saveFileMigrationSheet
+												modalForWindow:window
+												 modalDelegate:self
+												didEndSelector:@selector(didEndFileMigrationSheet:returnCode:contextInfo:)
+												   contextInfo:fileURL] );
+		}
 	}
 	else
 	{
@@ -1679,11 +1988,41 @@
 		[self setIsUserInterfaceBlockingExecution:YES];
 		[self setIsShowingSaveStateDialog:YES];
 		
-		[NSApp beginSheet:saveStatePrecloseSheet
-		   modalForWindow:(NSWindow *)[[windowList objectAtIndex:0] window]
-            modalDelegate:self
-		   didEndSelector:endSheetSelector
-			  contextInfo:romURL];
+		NSWindow *window = [[windowList objectAtIndex:0] window];
+		
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+		if ([window respondsToSelector:@selector(beginSheet:completionHandler:)])
+		{
+			[window beginSheet:saveStatePrecloseSheet
+			 completionHandler:^(NSModalResponse response) {
+				switch (reasonID)
+				{
+					case REASONFORCLOSE_NORMAL:
+						[self didEndSaveStateSheet:nil returnCode:response contextInfo:romURL];
+						break;
+						
+					case REASONFORCLOSE_OPEN:
+						[self didEndSaveStateSheetOpen:nil returnCode:response contextInfo:romURL];
+						break;
+						
+					case REASONFORCLOSE_TERMINATE:
+						[self didEndSaveStateSheetTerminate:nil returnCode:response contextInfo:romURL];
+						break;
+						
+					default:
+						break;
+				}
+			} ];
+		}
+		else
+#endif
+		{
+			SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:saveStatePrecloseSheet
+												modalForWindow:window
+												 modalDelegate:self
+												didEndSelector:endSheetSelector
+												   contextInfo:romURL] );
+		}
 	}
 	else
 	{
@@ -1702,7 +2041,7 @@
 		return result;
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_ROM_LOADING];
+	[self setStatusTextWithString:NSSTRING_STATUS_ROM_LOADING];
 	[self setIsWorking:YES];
 	
 	for (DisplayWindowController *windowController in windowList)
@@ -1713,38 +2052,42 @@
 	// Need to pause the core before loading the ROM.
 	[self pauseCore];
 	
+	CocoaDSRom *newRom = [[CocoaDSRom alloc] init];
+	if (newRom == nil)
+	{
+		[self setStatusTextWithString:NSSTRING_STATUS_ROM_LOADING_FAILED];
+		[self setIsWorking:NO];
+		return result;
+	}
+	
+	[self setIsRomLoading:YES];
+	[romURL retain];
+	[newRom setSaveType:[self selectedRomSaveTypeID]];
+	[newRom setWillStreamLoadData:[[NSUserDefaults standardUserDefaults] boolForKey:@"General_StreamLoadRomData"]];
+	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	if (![cdsCore emuFlagUseExternalBios] || ![cdsCore emuFlagUseExternalFirmware])
 	{
 		[[cdsCore cdsFirmware] updateFirmwareConfigSessionValues];
 	}
 	
+	[cdsCore execControl]->SetROMSaveTypeUserOnReset((int)[self selectedRomSaveTypeID]);
 	[cdsCore execControl]->ApplySettingsOnReset();
 	[cdsCore updateSlot1DeviceStatus];
 	[self writeDefaultsSlot1Settings:nil];
 	
-	CocoaDSRom *newRom = [[CocoaDSRom alloc] init];
-	if (newRom != nil)
+	if (willLoadAsync)
 	{
-		[self setIsRomLoading:YES];
-		[romURL retain];
-		[newRom setSaveType:selectedRomSaveTypeID];
-		[newRom setWillStreamLoadData:[[NSUserDefaults standardUserDefaults] boolForKey:@"General_StreamLoadRomData"]];
-		
-		if (willLoadAsync)
-		{
-			[NSThread detachNewThreadSelector:@selector(loadDataOnThread:) toTarget:newRom withObject:romURL];
-		}
-		else
-		{
-			[newRom loadData:romURL];
-		}
-		
-		[romURL release];
+		[NSThread detachNewThreadSelector:@selector(loadDataOnThread:) toTarget:newRom withObject:romURL];
+	}
+	else
+	{
+		[newRom loadData:romURL];
 	}
 	
-	result = YES;
+	[romURL release];
 	
+	result = YES;
 	return result;
 }
 
@@ -1762,87 +2105,31 @@
 			[self restoreCoreState];
 		}
 		
-		[self setStatusText:NSSTRING_STATUS_ROM_LOADING_FAILED];
+		[self setStatusTextWithString:NSSTRING_STATUS_ROM_LOADING_FAILED];
 		[self setIsWorking:NO];
 		[self setIsRomLoading:NO];
 		
 		return;
 	}
 	
+	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	
 	// Set the core's ROM to our newly allocated ROM object.
 	[self setCurrentRom:theRom];
 	[romInfoPanelController setContent:[theRom bindings]];
 	
-	// If the ROM has an associated cheat file, load it now.
-	NSString *cheatsPath = [[CocoaDSFile fileURLFromRomURL:[theRom fileURL] toKind:@"Cheat"] path];
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
-	CocoaDSCheatManager *newCheatList = [[[CocoaDSCheatManager alloc] initWithFileURL:[NSURL fileURLWithPath:cheatsPath]] autorelease];
-	if (newCheatList != nil)
+	// If we're using an Advanscene database to set the save type, then set it now.
+	if ([self selectedRomSaveTypeID] == ROMSAVETYPE_AUTOMATIC)
 	{
-		NSMutableDictionary *cheatWindowBindings = (NSMutableDictionary *)[cheatWindowController content];
-		
-		[CocoaDSCheatManager setMasterCheatList:newCheatList];
-		[cheatListController setContent:[newCheatList list]];
-		[self setCdsCheats:newCheatList];
-		[cheatWindowBindings setValue:newCheatList forKey:@"cheatList"];
-		
-		NSString *filePath = [[NSUserDefaults standardUserDefaults] stringForKey:@"R4Cheat_DatabasePath"];
-		if (filePath != nil)
+		const NSInteger saveTypeAdvsc = [theRom saveTypeAdvanscene];
+		if (saveTypeAdvsc != ROMSAVETYPE_UNASSIGNED)
 		{
-			NSURL *fileURL = [NSURL fileURLWithPath:filePath];
-			NSInteger error = 0;
-			NSMutableArray *dbList = [[self cdsCheats] cheatListFromDatabase:fileURL errorCode:&error];
-			if (dbList != nil)
-			{
-				[cheatDatabaseController setContent:dbList];
-				
-				NSString *titleString = [[self cdsCheats] dbTitle];
-				NSString *dateString = [[self cdsCheats] dbDate];
-				
-				[cheatWindowBindings setValue:titleString forKey:@"cheatDBTitle"];
-				[cheatWindowBindings setValue:dateString forKey:@"cheatDBDate"];
-				[cheatWindowBindings setValue:[NSString stringWithFormat:@"%ld", (unsigned long)[dbList count]] forKey:@"cheatDBItemCount"];
-			}
-			else
-			{
-				[cheatWindowBindings setValue:@"---" forKey:@"cheatDBItemCount"];
-				
-				switch (error)
-				{
-					case CHEATEXPORT_ERROR_FILE_NOT_FOUND:
-						NSLog(@"R4 Cheat Database read failed! Could not load the database file!");
-						[cheatWindowBindings setValue:@"Database not loaded." forKey:@"cheatDBTitle"];
-						[cheatWindowBindings setValue:@"CANNOT LOAD FILE" forKey:@"cheatDBDate"];
-						break;
-						
-					case CHEATEXPORT_ERROR_WRONG_FILE_FORMAT:
-						NSLog(@"R4 Cheat Database read failed! Wrong file format!");
-						[cheatWindowBindings setValue:@"Database load error." forKey:@"cheatDBTitle"];
-						[cheatWindowBindings setValue:@"FAILED TO LOAD FILE" forKey:@"cheatDBDate"];
-						break;
-						
-					case CHEATEXPORT_ERROR_SERIAL_NOT_FOUND:
-						NSLog(@"R4 Cheat Database read failed! Could not find the serial number for this game in the database!");
-						[cheatWindowBindings setValue:@"ROM not found in database." forKey:@"cheatDBTitle"];
-						[cheatWindowBindings setValue:@"ROM not found." forKey:@"cheatDBDate"];
-						break;
-						
-					case CHEATEXPORT_ERROR_EXPORT_FAILED:
-						NSLog(@"R4 Cheat Database read failed! Could not read the database file!");
-						[cheatWindowBindings setValue:@"Database read error." forKey:@"cheatDBTitle"];
-						[cheatWindowBindings setValue:@"CANNOT READ FILE" forKey:@"cheatDBDate"];
-						break;
-						
-					default:
-						break;
-				}
-			}
+			[cdsCore execControl]->SetROMSaveTypeUserForce((int)saveTypeAdvsc);
 		}
-		
-		[cheatWindowDelegate setCdsCheats:newCheatList];
-		[[cheatWindowDelegate cdsCheatSearch] setRwlockCoreExecute:[cdsCore rwlockCoreExecute]];
-		[cheatWindowDelegate setCheatSearchViewByStyle:CHEATSEARCH_SEARCHSTYLE_EXACT_VALUE];
 	}
+	
+	// If the ROM has an associated cheat file, load it now.
+	[cheatWindowDelegate cheatSystemStart:[cdsCore cdsCheatManager]];
 	
 	// Add the last loaded ROM to the Recent ROMs list.
 	[[NSDocumentController sharedDocumentController] noteNewRecentDocumentURL:[theRom fileURL]];
@@ -1854,10 +2141,11 @@
 	
 	for (DisplayWindowController *windowController in windowList)
 	{
-		[[[windowController view] cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
+		MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+		dvo->Dispatch(MESSAGE_RELOAD_REPROCESS_REDRAW);
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_ROM_LOADED];
+	[self setStatusTextWithString:NSSTRING_STATUS_ROM_LOADED];
 	[self setIsWorking:NO];
 	[self setIsRomLoading:NO];
 	
@@ -1888,35 +2176,19 @@
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	[self setCurrentSaveStateURL:nil];
 	
+	[self setIsWorking:YES];
 	isSaveStateEdited = NO;
 	for (DisplayWindowController *windowController in windowList)
 	{
 		[[windowController window] setDocumentEdited:isSaveStateEdited];
-	}
-	
-	// Save the ROM's cheat list before unloading.
-	[[self cdsCheats] save];
-	
-	// Update the UI to indicate that the ROM has started the process of unloading.
-	[self setStatusText:NSSTRING_STATUS_ROM_UNLOADING];
-	[romInfoPanelController setContent:[CocoaDSRom romNotLoadedBindings]];
-	[cheatListController setContent:nil];
-	[cheatWindowDelegate resetSearch:nil];
-	[cheatWindowDelegate setCdsCheats:nil];
-	[cheatDatabaseController setContent:nil];
-	
-	NSMutableDictionary *cheatWindowBindings = (NSMutableDictionary *)[cheatWindowController content];
-	[cheatWindowBindings setValue:@"No ROM loaded." forKey:@"cheatDBTitle"];
-	[cheatWindowBindings setValue:@"No ROM loaded." forKey:@"cheatDBDate"];
-	[cheatWindowBindings setValue:@"---" forKey:@"cheatDBItemCount"];
-	[cheatWindowBindings setValue:nil forKey:@"cheatList"];
-	
-	[self setIsWorking:YES];
-	
-	for (DisplayWindowController *windowController in windowList)
-	{
 		[[windowController window] displayIfNeeded];
 	}
+	
+	[cheatWindowDelegate cheatSystemEnd];
+	
+	// Update the UI to indicate that the ROM has started the process of unloading.
+	[self setStatusTextWithString:NSSTRING_STATUS_ROM_UNLOADING];
+	[romInfoPanelController setContent:[CocoaDSRom romNotLoadedBindings]];
 	
 	// Unload the ROM.
 	if (![cdsCore emuFlagUseExternalBios] || ![cdsCore emuFlagUseExternalFirmware])
@@ -1927,36 +2199,26 @@
 	[[self currentRom] release];
 	[self setCurrentRom:nil];
 	
-	// Release the current cheat list and assign the empty list.
-	[self setCdsCheats:nil];
-	if (dummyCheatList == nil)
-	{
-		dummyCheatList = [[CocoaDSCheatManager alloc] init];
-	}
-	[CocoaDSCheatManager setMasterCheatList:dummyCheatList];
-	
 	// Update the UI to indicate that the ROM has finished unloading.
 	[self updateAllWindowTitles];
 	[screenshotCaptureToolDelegate setRomName:[currentRom internalName]];
 	[avCaptureToolDelegate setRomName:[currentRom internalName]];
 	
-	[[cdsCore cdsGPU] clearWithColor:0x8000];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
+	[graphicsController clearWithColor:0x8000];
+	
 	for (DisplayWindowController *windowController in windowList)
 	{
-		[[[windowController view] cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
+		MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+		dvo->Dispatch(MESSAGE_RELOAD_REPROCESS_REDRAW);
 	}
 	
-	[self setStatusText:NSSTRING_STATUS_ROM_UNLOADED];
+	[self setStatusTextWithString:NSSTRING_STATUS_ROM_UNLOADED];
 	[self setIsWorking:NO];
 	
 	Slot2WindowDelegate *slot2WindowDelegate = (Slot2WindowDelegate *)[slot2WindowController content];
 	[slot2WindowDelegate setAutoSelectedDeviceText:[[slot2WindowDelegate deviceManager] autoSelectedDeviceName]];
 	[[slot2WindowDelegate deviceManager] updateStatus];
-	
-	for (DisplayWindowController *windowController in windowList)
-	{
-		[[windowController window] displayIfNeeded];
-	}
 	
 	[cdsCore setSlot1StatusText:NSSTRING_STATUS_EMULATION_NOT_RUNNING];
 	[cdsCore updateCurrentSessionMACAddressString:NO];
@@ -1965,6 +2227,93 @@
 	result = YES;
 	
 	return result;
+}
+
+- (void) updateCheatDatabaseRecentsMenu:(NSNotification *)aNotification
+{
+	NSArray *dbRecentsList = (NSArray *)[aNotification object];
+	BOOL needReleaseObject = (dbRecentsList != nil);
+	
+	if ( (dbRecentsList == nil) || ([dbRecentsList count] == 0) )
+	{
+		dbRecentsList = [[NSUserDefaults standardUserDefaults] arrayForKey:@"CheatDatabase_RecentFilePath"];
+	}
+	
+	NSMutableArray *newRecentsList = [NSMutableArray arrayWithArray:dbRecentsList];
+	
+	// Note that we're relying on the notification object to retain this prior to
+	// sending the notification.
+	if (needReleaseObject)
+	{
+		[dbRecentsList release];
+	}
+	
+	NSString *legacyFilePath = [[NSUserDefaults standardUserDefaults] stringForKey:@"R4Cheat_DatabasePath"];
+	BOOL useLegacyFilePath = ( (legacyFilePath != nil) && ([legacyFilePath length] > 0) );
+	
+	if (useLegacyFilePath)
+	{
+		// We need to check if the legacy file path also exists in the recents list.
+		// If it does, then the recents list version takes priority.
+		for (NSDictionary *dbRecentItem in dbRecentsList)
+		{
+			NSString *dbRecentItemFilePath = (NSString *)[dbRecentItem valueForKey:@"FilePath"];
+			if ([dbRecentItemFilePath isEqualToString:legacyFilePath])
+			{
+				useLegacyFilePath = NO;
+				break;
+			}
+		}
+	}
+	
+	if (useLegacyFilePath)
+	{
+		// The legacy file path must always be the first entry of the recents list.
+		NSDictionary *legacyRecentItem = [NSDictionary dictionaryWithObjectsAndKeys:legacyFilePath, @"FilePath",
+										  [legacyFilePath lastPathComponent], @"FileName",
+										  nil];
+		[newRecentsList insertObject:legacyRecentItem atIndex:0];
+		
+		if ([newRecentsList count] == 1)
+		{
+			// If the legacy file path is the only item in the recents list, then we can write it
+			// back to user defaults right now.
+			[[NSUserDefaults standardUserDefaults] setObject:newRecentsList forKey:@"CheatDatabase_RecentFilePath"];
+		}
+	}
+	
+	NSArray *recentsMenuItems = [cheatDatabaseRecentsMenu itemArray];
+	for (NSMenuItem *menuItem in recentsMenuItems)
+	{
+		if ( [menuItem action] == @selector(openRecentCheatDatabase:) )
+		{
+			[cheatDatabaseRecentsMenu removeItem:menuItem];
+		}
+	}
+	
+	if ([newRecentsList count] > 0)
+	{
+		if ( ![[cheatDatabaseRecentsMenu itemAtIndex:0] isSeparatorItem] )
+		{
+			[cheatDatabaseRecentsMenu insertItem:[NSMenuItem separatorItem] atIndex:0];
+		}
+	}
+	
+	// Recent files are added in reverse order, in which least recent files appear below
+	// more recent files in the menu. The most recent file should be at the top of the menu.
+	for (NSDictionary *recentItem in newRecentsList)
+	{
+		NSString *menuNameString = [recentItem objectForKey:@"FileName"];
+		if ( (menuNameString == nil) || ([menuNameString length] == 0) )
+		{
+			menuNameString = [recentItem objectForKey:@"FilePath"];
+		}
+		
+		NSMenuItem *newMenuItem = [[[NSMenuItem alloc] initWithTitle:menuNameString action:@selector(openRecentCheatDatabase:) keyEquivalent:@""] autorelease];
+		[newMenuItem setTag:[newRecentsList indexOfObject:recentItem]];
+		[newMenuItem setTarget:self];
+		[cheatDatabaseRecentsMenu insertItem:newMenuItem atIndex:0];
+	}
 }
 
 - (void) handleNDSError:(NSNotification *)aNotification
@@ -2004,23 +2353,36 @@
 	newTextFieldRect.size.height = 16.0f * lineCount;
 	[ndsErrorStatusTextField setFrame:newTextFieldRect];
 	
-	[NSApp beginSheet:ndsErrorSheet
-	   modalForWindow:(NSWindow *)[[windowList objectAtIndex:0] window]
-		modalDelegate:self
-	   didEndSelector:@selector(didEndErrorSheet:returnCode:contextInfo:)
-		  contextInfo:nil];
+	NSWindow *window = [[windowList objectAtIndex:0] window];
+	
+#if defined(MAC_OS_X_VERSION_10_9) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9)
+	if ([window respondsToSelector:@selector(beginSheet:completionHandler:)])
+	{
+		[window beginSheet:ndsErrorSheet
+		 completionHandler:^(NSModalResponse response) {
+			[self didEndErrorSheet:nil returnCode:response contextInfo:nil];
+		} ];
+	}
+	else
+#endif
+	{
+		SILENCE_DEPRECATION_MACOS_10_10( [NSApp beginSheet:ndsErrorSheet
+											modalForWindow:window
+											 modalDelegate:self
+											didEndSelector:@selector(didEndErrorSheet:returnCode:contextInfo:)
+											   contextInfo:nil] );
+	}
 }
 
-- (void) addOutputToCore:(CocoaDSOutput *)theOutput
+- (void) handleEmulatorExecutionState:(NSNotification *)aNotification
 {
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
-	[cdsCore addOutput:theOutput];
-}
-
-- (void) removeOutputFromCore:(CocoaDSOutput *)theOutput
-{
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
-	[cdsCore removeOutput:theOutput];
+	CocoaDSCore *cdsCore = [aNotification object];
+	NSDictionary *userInfo = [aNotification userInfo];
+	ExecutionBehavior execState = (ExecutionBehavior)[(NSNumber *)[userInfo valueForKey:@"ExecutionState"] integerValue];
+	NSString *frameStatusString = (NSString *)[userInfo valueForKey:@"FrameStatusString"];
+	
+	[cdsCore setEmulationPaused:(execState == ExecutionBehavior_Pause)];
+	[cdsCore setFrameStatus:frameStatusString];
 }
 
 - (void) changeCoreSpeedWithDouble:(double)newSpeedScalar
@@ -2055,39 +2417,45 @@
 {
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	CocoaDSController *cdsController = [cdsCore cdsController];
-	NSImage *micIcon = iconMicDisabled;
+	NSImage *micIcon = ([self isRunningDarkMode]) ? iconMicDisabledDM : iconMicDisabled;
 	
-	if ([cdsController softwareMicState])
+	if (![cdsCore emulationPaused])
 	{
-		micIcon = iconMicManualOverride;
-	}
-	else
-	{
-		if ([cdsController isHardwareMicAvailable])
+		if ([cdsController softwareMicState])
 		{
-			if ([cdsController hardwareMicPause])
+			micIcon = iconMicManualOverride;
+		}
+		else
+		{
+			micIcon = iconMicIdleNoHardware;
+			
+			if (![cdsController hardwareMicMute])
 			{
-				micIcon = iconMicDisabled;
-			}
-			else if ([cdsController isHardwareMicInClip])
-			{
-				micIcon = iconMicInClip;
-			}
-			else if ([cdsController isHardwareMicIdle])
-			{
-				micIcon = iconMicIdle;
-			}
-			else
-			{
-				micIcon = iconMicActive;
+				if ([cdsController isHardwareMicAvailable])
+				{
+					if ([cdsController isHardwareMicInClip])
+					{
+						micIcon = iconMicInClip;
+					}
+					else if ([cdsController isHardwareMicIdle])
+					{
+						micIcon = iconMicIdle;
+					}
+					else
+					{
+						micIcon = iconMicActive;
+					}
+				}
 			}
 		}
 	}
 	
 	if (micIcon != [self currentMicStatusIcon])
 	{
-		[self performSelectorOnMainThread:@selector(setCurrentMicStatusIcon:) withObject:micIcon waitUntilDone:NO];
+		[self setCurrentMicStatusIcon:micIcon];
 	}
+	
+	[ndsMicLevelIndicator setNeedsDisplay];
 }
 
 - (AudioSampleBlockGenerator *) selectedAudioFileGenerator
@@ -2111,7 +2479,7 @@
 	
 	switch (returnCode)
 	{
-		case NSOKButton:
+		case GUI_RESPONSE_OK:
 			[CocoaDSFile moveFileToCurrentDirectory:romSaveURL];
 			break;
 			
@@ -2133,7 +2501,7 @@
 	
 	switch (returnCode)
 	{
-		case NSCancelButton: // Cancel
+		case GUI_RESPONSE_CANCEL: // Cancel
 			[self restoreCoreState];
 			[self setIsUserInterfaceBlockingExecution:NO];
 			[self setIsShowingSaveStateDialog:NO];
@@ -2146,7 +2514,7 @@
 			if (!isStateSaved)
 			{
 				// Throw an error here...
-				[self setStatusText:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
+				[self setStatusTextWithString:NSSTRING_STATUS_SAVESTATE_SAVING_FAILED];
 				return;
 			}
 			break;
@@ -2177,7 +2545,7 @@
 {
 	[self didEndSaveStateSheet:sheet returnCode:returnCode contextInfo:contextInfo];
 	
-	if (returnCode == NSCancelButton)
+	if (returnCode == GUI_RESPONSE_CANCEL)
 	{
 		[NSApp replyToApplicationShouldTerminate:NO];
 	}
@@ -2194,7 +2562,7 @@
 {
 	[sheet orderOut:self];
 	
-	if (returnCode == NSCancelButton)
+	if (returnCode == GUI_RESPONSE_CANCEL)
 	{
 		return;
 	}
@@ -2222,7 +2590,7 @@
 			[self reset:self];
 			break;
 			
-		case NSCancelButton: // Stop
+		case GUI_RESPONSE_CANCEL: // Stop
 		default:
 			break;
 	}
@@ -2312,15 +2680,17 @@
 	
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	[cdsCore updateCurrentSessionMACAddressString:NO];
-	[screenshotCaptureToolDelegate setSharedData:[[cdsCore cdsGPU] sharedData]];
-	[avCaptureToolDelegate setSharedData:[[cdsCore cdsGPU] sharedData]];
+	
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
+	[screenshotCaptureToolDelegate setFetchObject:[graphicsController fetchObject]];
+	[avCaptureToolDelegate setFetchObject:[graphicsController fetchObject]];
 	[self fillOpenGLMSAAMenu];
 }
 
 - (void) fillOpenGLMSAAMenu
 {
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
-	NSUInteger maxSamples = [[cdsCore cdsGPU] openglDeviceMaxMultisamples];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
+	NSUInteger maxSamples = [graphicsController maxMultisampleSize];
 	size_t itemCount = 0;
 	
 	while (maxSamples > 1)
@@ -2348,6 +2718,60 @@
 	[openglMSAAPopUpButton selectItemAtIndex:0];
 }
 
+- (NSInteger) updateHostMicrophonePermissionStatus
+{
+	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
+	CocoaDSController *cdsController = [cdsCore cdsController];
+	
+	NSInteger authStatus = 0;
+	
+#if HAVE_OSAVAILABLE && defined(MAC_OS_X_VERSION_10_14) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_14)
+	if (IsOSXVersionSupported(10, 14, 0))
+	{
+		if (@available(macOS 10.14, *))
+		{
+			BOOL authFlag = NO;
+			authStatus = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+			
+			switch (authStatus)
+			{
+				case AVAuthorizationStatusNotDetermined:
+					[self setMicStatusTooltip:@"Hardware microphone usage has yet to be authorized. If you need access, click \"OK\" when DeSmuME requests permission from the system."];
+					break;
+					
+				case AVAuthorizationStatusRestricted:
+					[self setMicStatusTooltip:@"Hardware microphone usage has been restricted. Please see your system administrator."];
+					break;
+					
+				case AVAuthorizationStatusDenied:
+					[self setMicStatusTooltip:@"Hardware microphone usage has been denied. If you need access, change your microphone privacy settings for DeSmuME in System Preferences."];
+					break;
+						
+				case AVAuthorizationStatusAuthorized:
+					[self setMicStatusTooltip:@""];
+					authFlag = YES;
+					break;
+					
+				default:
+					[self setMicStatusTooltip:@"Hardware microphone usage is currently unknown. If you need access, change your microphone privacy settings for DeSmuME in System Preferences."];
+					break;
+			}
+			
+			[cdsController setHardwareMicAuthorization:authFlag];
+		}
+	}
+	else
+#endif
+	{
+		authStatus = 3; // AVAuthorizationStatusAuthorized
+		[self setMicStatusTooltip:@""];
+		[cdsController setHardwareMicAuthorization:YES];
+	}
+	
+	[self updateMicStatusIcon];
+	return authStatus;
+}
+
 - (void) readUserDefaults
 {
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
@@ -2370,36 +2794,37 @@
 	[[cdsCore cdsController] setHardwareMicMute:[[NSUserDefaults standardUserDefaults] boolForKey:@"Microphone_HardwareMicMute"]];
 	
 	// Set the SPU settings per user preferences.
-	[self setCurrentVolumeValue:[[NSUserDefaults standardUserDefaults] floatForKey:@"Sound_Volume"]];
-	[[self cdsSpeaker] setVolume:[[NSUserDefaults standardUserDefaults] floatForKey:@"Sound_Volume"]];
-	[[self cdsSpeaker] setAudioOutputEngine:[[NSUserDefaults standardUserDefaults] integerForKey:@"Sound_AudioOutputEngine"]];
-	[[self cdsSpeaker] setSpuAdvancedLogic:[[NSUserDefaults standardUserDefaults] boolForKey:@"SPU_AdvancedLogic"]];
-	[[self cdsSpeaker] setSpuInterpolationMode:[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_InterpolationMode"]];
-	[[self cdsSpeaker] setSpuSyncMode:[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_SyncMode"]];
-	[[self cdsSpeaker] setSpuSyncMethod:[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_SyncMethod"]];
+	[audioController setEngineIDValue:(int)[[NSUserDefaults standardUserDefaults] integerForKey:@"Sound_AudioOutputEngine"]];
+	[audioController setVolumeValue:[[NSUserDefaults standardUserDefaults] floatForKey:@"Sound_Volume"]];
+	[audioController setSpuAdvancedLogic:[[NSUserDefaults standardUserDefaults] boolForKey:@"SPU_AdvancedLogic"]];
+	[audioController setSpuInterpolationModeIDValue:(SPUInterpolationMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_InterpolationMode"]];
+	[audioController setSpuSyncModeIDValue:(ESynchMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_SyncMode"]];
+	[audioController setSpuSyncMethodIDValue:(ESynchMethod)[[NSUserDefaults standardUserDefaults] integerForKey:@"SPU_SyncMethod"]];
 	
 	// Set the 3D rendering options per user preferences.
-	[[cdsCore cdsGPU] setRender3DThreads:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_Threads"]];
-	[[cdsCore cdsGPU] setRender3DRenderingEngine:[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_RenderingEngine"]];
-	[[cdsCore cdsGPU] setRender3DHighPrecisionColorInterpolation:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_HighPrecisionColorInterpolation"]];
-	[[cdsCore cdsGPU] setRender3DEdgeMarking:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_EdgeMarking"]];
-	[[cdsCore cdsGPU] setRender3DFog:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_Fog"]];
-	[[cdsCore cdsGPU] setRender3DTextures:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_Textures"]];
-	[[cdsCore cdsGPU] setRender3DLineHack:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_LineHack"]];
-	[[cdsCore cdsGPU] setRender3DMultisampleSize:[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_MultisampleSize"]];
-	[[cdsCore cdsGPU] setRender3DTextureScalingFactor:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_TextureScalingFactor"]];
-	[[cdsCore cdsGPU] setRender3DTextureDeposterize:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_TextureDeposterize"]];
-	[[cdsCore cdsGPU] setRender3DTextureSmoothing:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_TextureSmoothing"]];
-	[[cdsCore cdsGPU] setRender3DFragmentSamplingHack:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_FragmentSamplingHack"]];
-	[[cdsCore cdsGPU] setGpuScale:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_ScalingFactor"]];
-	[[cdsCore cdsGPU] setGpuColorFormat:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_ColorFormat"]];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
 	
-	[[cdsCore cdsGPU] setOpenGLEmulateShadowPolygon:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateShadowPolygon"]];
-	[[cdsCore cdsGPU] setOpenGLEmulateSpecialZeroAlphaBlending:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateSpecialZeroAlphaBlending"]];
-	[[cdsCore cdsGPU] setOpenGLEmulateNDSDepthCalculation:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateNDSDepthCalculation"]];
-	[[cdsCore cdsGPU] setOpenGLEmulateDepthLEqualPolygonFacing:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateDepthLEqualPolygonFacing"]];
+	[graphicsController setRender3DThreads:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_Threads"]];
+	[graphicsController setEngine3DClientIndex:[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_RenderingEngine"]];
+	[graphicsController setHighPrecisionColorInterpolationEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_HighPrecisionColorInterpolation"]];
+	[graphicsController setEdgeMarkEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_EdgeMarking"]];
+	[graphicsController setFogEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_Fog"]];
+	[graphicsController setTextureEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_Textures"]];
+	[graphicsController setLineHackEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_LineHack"]];
+	[graphicsController setMultisampleSize:[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_MultisampleSize"]];
+	[graphicsController setTextureScalingFactor:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_TextureScalingFactor"]];
+	[graphicsController setTextureDeposterizeEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_TextureDeposterize"]];
+	[graphicsController setTextureSmoothingEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_TextureSmoothing"]];
+	[graphicsController setFragmentSamplingHackEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_FragmentSamplingHack"]];
+	[graphicsController setGpuScale:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_ScalingFactor"]];
+	[graphicsController setGpuColorFormat:(NSUInteger)[[NSUserDefaults standardUserDefaults] integerForKey:@"Render3D_ColorFormat"]];
 	
-	[[[cdsCore cdsGPU] sharedData] fetchSynchronousAtIndex:0];
+	[graphicsController setShadowPolygonEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateShadowPolygon"]];
+	[graphicsController setSpecialZeroAlphaBlendingEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateSpecialZeroAlphaBlending"]];
+	[graphicsController setNdsDepthCalculationEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateNDSDepthCalculation"]];
+	[graphicsController setDepthLEqualPolygonFacingEnable:[[NSUserDefaults standardUserDefaults] boolForKey:@"Render3D_OpenGL_EmulateDepthLEqualPolygonFacing"]];
+	
+	((MacGPUFetchObjectAsync *)[graphicsController fetchObject])->FetchSynchronousAtIndex(0);
 	
 	// Set the stylus options per user preferences.
 	[[cdsCore cdsController] setStylusPressure:[[NSUserDefaults standardUserDefaults] integerForKey:@"Emulation_StylusPressure"]];
@@ -2437,19 +2862,42 @@
 	{
 		for (NSDictionary *windowProperties in windowPropertiesList)
 		{
-			DisplayWindowController *windowController = [[DisplayWindowController alloc] initWithWindowNibName:@"DisplayWindow" emuControlDelegate:self];
+			ClientDisplayPresenterProperties savedViewProps;
+			savedViewProps.mode        = (ClientDisplayMode)(([windowProperties objectForKey:@"displayMode"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayMode"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_Mode"]);
+			savedViewProps.layout      = (ClientDisplayLayout)(([windowProperties objectForKey:@"displayOrientation"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayOrientation"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Orientation"]);
+			savedViewProps.order       = (ClientDisplayOrder)(([windowProperties objectForKey:@"displayOrder"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayOrder"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Order"]);
+			savedViewProps.gapScale    = ([windowProperties objectForKey:@"displayGap"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayGap"] doubleValue] : ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayViewCombo_Gap"] / 100.0);
+			savedViewProps.screenScale = ([windowProperties objectForKey:@"displayScale"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayScale"] doubleValue] : ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Size"] / 100.0);
+			
+			double localRotation = ([windowProperties objectForKey:@"displayRotation"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayRotation"] doubleValue] : [[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Rotation"];
+			localRotation = fmod(localRotation, 360.0);
+			
+			if (localRotation < 0.0)
+			{
+				localRotation += 360.0;
+			}
+			else if (localRotation == 360.0)
+			{
+				localRotation = 0.0;
+			}
+			
+			savedViewProps.rotation = (localRotation == 0.0) ? 0.0 : 360.0 - localRotation;
+			
+			ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(savedViewProps, savedViewProps.screenScale, 1.0);
+			
+			const BOOL isMinSizeNormal    = ([windowProperties objectForKey:@"isMinSizeNormal"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"isMinSizeNormal"] boolValue] : YES;
+			const BOOL isShowingStatusBar = ([windowProperties objectForKey:@"isShowingStatusBar"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"isShowingStatusBar"] boolValue] : [[NSUserDefaults standardUserDefaults] boolForKey:@"DisplayView_ShowStatusBar"];
+			
+			DisplayWindowController *windowController = [[DisplayWindowController alloc] initWithWindowNibName:@"DisplayWindow"
+																							emuControlDelegate:self
+																								viewProperties:savedViewProps
+																							   isMinSizeNormal:isMinSizeNormal
+																							isShowingStatusBar:isShowingStatusBar];
 			
 			if (windowController == nil)
 			{
 				continue;
 			}
-			
-			const NSInteger displayMode				= ([windowProperties objectForKey:@"displayMode"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayMode"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_Mode"];
-			const double displayScale				= ([windowProperties objectForKey:@"displayScale"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayScale"] doubleValue] : ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Size"] / 100.0);
-			const double displayRotation			= ([windowProperties objectForKey:@"displayRotation"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayRotation"] doubleValue] : [[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Rotation"];
-			const NSInteger displayOrientation		= ([windowProperties objectForKey:@"displayOrientation"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayOrientation"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Orientation"];
-			const NSInteger displayOrder			= ([windowProperties objectForKey:@"displayOrder"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayOrder"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Order"];
-			const double displayGap					= ([windowProperties objectForKey:@"displayGap"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayGap"] doubleValue] : ([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayViewCombo_Gap"] / 100.0);
 			
 			const NSInteger displayMainSource		= ([windowProperties objectForKey:@"displayMainVideoSource"]  != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayMainVideoSource"] integerValue]  : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_DisplayMainVideoSource"];
 			const NSInteger displayTouchSource		= ([windowProperties objectForKey:@"displayTouchVideoSource"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"displayTouchVideoSource"] integerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_DisplayTouchVideoSource"];
@@ -2481,8 +2929,6 @@
 			const NSUInteger hudColorInputPendingOnly = ([windowProperties objectForKey:@"hudColorInputPendingOnly"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"hudColorInputPendingOnly"] unsignedIntegerValue] : [[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_Input_PendingOnly"];
 			
 			const BOOL useVerticalSync				= ([windowProperties objectForKey:@"useVerticalSync"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"useVerticalSync"] boolValue] : YES;
-			const BOOL isMinSizeNormal				= ([windowProperties objectForKey:@"isMinSizeNormal"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"isMinSizeNormal"] boolValue] : YES;
-			const BOOL isShowingStatusBar			= ([windowProperties objectForKey:@"isShowingStatusBar"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"isShowingStatusBar"] boolValue] : [[NSUserDefaults standardUserDefaults] boolForKey:@"DisplayView_ShowStatusBar"];
 			const BOOL isInFullScreenMode			= ([windowProperties objectForKey:@"isInFullScreenMode"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"isInFullScreenMode"] boolValue] : NO;
 			const NSUInteger screenIndex			= ([windowProperties objectForKey:@"screenIndex"] != nil) ? [(NSNumber *)[windowProperties valueForKey:@"screenIndex"] unsignedIntegerValue] : 0;
 			NSString *windowFrameStr				= (NSString *)[windowProperties valueForKey:@"windowFrame"];
@@ -2496,15 +2942,6 @@
 			
 			// Force the window to load now so that we can overwrite its internal defaults with the user's defaults.
 			[windowController window];
-			
-			[windowController setDisplayMode:(ClientDisplayMode)displayMode
-								   viewScale:displayScale
-									rotation:displayRotation
-									  layout:(ClientDisplayLayout)displayOrientation
-									   order:(ClientDisplayOrder)displayOrder
-									gapScale:displayGap
-							 isMinSizeNormal:isMinSizeNormal
-						  isShowingStatusBar:isShowingStatusBar];
 			
 			[[windowController view] setDisplayMainVideoSource:displayMainSource];
 			[[windowController view] setDisplayTouchVideoSource:displayTouchSource];
@@ -2542,7 +2979,9 @@
 			// Otherwise, just order the window to the front so that the windows will
 			// stack in a deterministic order.
 			[[windowController view] setAllowViewUpdates:YES];
-			[[[windowController view] cdsVideoOutput] handleReloadReprocessRedraw];
+			
+			MacDisplayViewOutput *dvo = [[windowController view] displayViewOutput];
+			dvo->Dispatch(MESSAGE_RELOAD_REPROCESS_REDRAW);
 			
 			if (windowProperties == [windowPropertiesList lastObject])
 			{
@@ -2632,6 +3071,17 @@
 	else
 	{
 		[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"General_DisplayWindowRestorableStates"];
+	}
+}
+
+- (void) handleAppearanceChange
+{
+	const BOOL newDarkModeState = [CocoaDSUtil determineDarkModeAppearance];
+	if (newDarkModeState != [self isRunningDarkMode])
+	{
+		[audioController setDarkMode:newDarkModeState];
+		[self setIsRunningDarkMode:newDarkModeState];
+		[self updateMicStatusIcon];
 	}
 }
 
@@ -2792,11 +3242,11 @@
 		{
 			if ([CocoaDSFile saveStateExistsForSlot:[[self currentRom] fileURL] slotNumber:[theItem tag] + 1])
 			{
-				[(NSMenuItem*)theItem setState:NSOnState];
+				[(NSMenuItem*)theItem setState:GUI_STATE_ON];
 			}
 			else
 			{
-				[(NSMenuItem*)theItem setState:NSOffState];
+				[(NSMenuItem*)theItem setState:GUI_STATE_OFF];
 			}
 		}
 	}
@@ -2821,6 +3271,13 @@
 			enable = NO;
 		}
 	}
+	else if (theAction == @selector(clearCheatDatabaseRecents:))
+	{
+		if ([cheatDatabaseRecentsMenu numberOfItems] < 2)
+		{
+			enable = NO;
+		}
+	}
 	else if (theAction == @selector(changeCoreSpeed:))
 	{
 		NSInteger speedScalar = (NSInteger)([cdsCore speedScalar] * 100.0);
@@ -2833,16 +3290,16 @@
 					speedScalar == (NSInteger)(SPEED_SCALAR_NORMAL * 100.0) ||
 					speedScalar == (NSInteger)(SPEED_SCALAR_DOUBLE * 100.0))
 				{
-					[(NSMenuItem*)theItem setState:NSOffState];
+					[(NSMenuItem*)theItem setState:GUI_STATE_OFF];
 				}
 				else
 				{
-					[(NSMenuItem*)theItem setState:NSOnState];
+					[(NSMenuItem*)theItem setState:GUI_STATE_ON];
 				}
 			}
 			else
 			{
-				[(NSMenuItem*)theItem setState:(speedScalar == [theItem tag]) ? NSOnState : NSOffState];
+				[(NSMenuItem*)theItem setState:(speedScalar == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 			}
 		}
 		else if ([(id)theItem isMemberOfClass:[NSToolbarItem class]])
@@ -2851,13 +3308,13 @@
 			{
 				[(NSToolbarItem*)theItem setLabel:NSSTRING_TITLE_SPEED_1X];
 				[(NSToolbarItem*)theItem setTag:100];
-				[(NSToolbarItem*)theItem setImage:iconSpeedNormal];
+				[(NSToolbarItem*)theItem setImage:iconSpeed1x];
 			}
 			else
 			{
 				[(NSToolbarItem*)theItem setLabel:NSSTRING_TITLE_SPEED_2X];
 				[(NSToolbarItem*)theItem setTag:200];
-				[(NSToolbarItem*)theItem setImage:iconSpeedDouble];
+				[(NSToolbarItem*)theItem setImage:iconSpeed2x];
 			}
 		}
 	}
@@ -2865,7 +3322,7 @@
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem*)theItem setTitle:([cdsCore isSpeedLimitEnabled]) ? NSSTRING_TITLE_DISABLE_SPEED_LIMIT : NSSTRING_TITLE_ENABLE_SPEED_LIMIT];
+			[(NSMenuItem*)theItem setTitle:([cdsCore isSpeedLimitEnabled]) ? NSSTRING_TITLE_MENU_DISABLE_SPEED_LIMIT : NSSTRING_TITLE_MENU_ENABLE_SPEED_LIMIT];
 		}
 	}
 	else if (theAction == @selector(toggleAutoFrameSkip:))
@@ -2880,6 +3337,13 @@
 			enable = NO;
 		}
 	}
+	else if (theAction == @selector(framesToSkipSetting:))
+	{
+		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
+		{
+			[(NSMenuItem*)theItem setState:([cdsCore framesToSkipSetting] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
+		}
+	}
 	else if (theAction == @selector(toggleCheats:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
@@ -2891,7 +3355,7 @@
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem*)theItem setState:([self selectedRomSaveTypeID] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem*)theItem setState:([self selectedRomSaveTypeID] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(openEmuSaveState:) ||
@@ -2915,9 +3379,11 @@
 	}
 	else if (theAction == @selector(toggleGPUState:))
 	{
+		CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[self cdsGraphicsController] content];
+		
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem*)theItem setState:([cdsCore.cdsGPU gpuStateByBit:[theItem tag]]) ? NSOnState : NSOffState];
+			[(NSMenuItem*)theItem setState:([graphicsController gpuStateByBit:(UInt32)[theItem tag]]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	
@@ -2928,16 +3394,17 @@
 
 - (void) doMicLevelUpdateFromController:(CocoaDSController *)cdsController
 {
-	[self updateMicStatusIcon];
+	[self performSelectorOnMainThread:@selector(updateMicStatusIcon) withObject:nil waitUntilDone:NO];
 }
 
 - (void) doMicHardwareStateChangedFromController:(CocoaDSController *)cdsController
 									   isEnabled:(BOOL)isHardwareEnabled
 										isLocked:(BOOL)isHardwareLocked
+									isAuthorized:(BOOL)isAuthorized
 {
-	const BOOL hwMicAvailable = (isHardwareEnabled && !isHardwareLocked);
+	const BOOL hwMicAvailable = (isHardwareEnabled && !isHardwareLocked && isAuthorized);
 	[self setIsHardwareMicAvailable:hwMicAvailable];
-	[self updateMicStatusIcon];
+	[self performSelectorOnMainThread:@selector(updateMicStatusIcon) withObject:nil waitUntilDone:NO];
 }
 
 - (void) doMicHardwareGainChangedFromController:(CocoaDSController *)cdsController gain:(float)gainValue

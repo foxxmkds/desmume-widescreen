@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2011-2018 DeSmuME team
+	Copyright (C) 2011-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -20,21 +20,26 @@
 #import "cocoa_input.h"
 #import "cocoa_firmware.h"
 #import "cocoa_GPU.h"
+#import "cocoa_cheat.h"
 #import "cocoa_globals.h"
-#import "cocoa_output.h"
 #import "cocoa_rom.h"
 #import "cocoa_util.h"
+#import "userinterface/CocoaGraphicsController.h"
 
 #include "macOS_driver.h"
 #include "ClientAVCaptureObject.h"
+#include "ClientCheatManager.h"
 #include "ClientExecutionControl.h"
 #include "ClientInputHandler.h"
+#include "ClientEmulationOutput.h"
+#include "ClientVideoOutput.h"
 
 #include "../../movie.h"
 #include "../../NDSSystem.h"
 #include "../../slot1.h"
 #include "../../slot2.h"
 #include "../../SPU.h"
+#include "../../wifi.h"
 #undef BOOL
 
 //accessed from other files
@@ -43,15 +48,20 @@ volatile bool execute = true;
 @implementation CocoaDSCore
 
 @synthesize execControl;
+@synthesize outputManager;
+@synthesize macDisplayOutputManager;
+@synthesize graphicsControl;
 
-@dynamic cdsController;
 @synthesize cdsFirmware;
-@synthesize cdsGPU;
+@synthesize cdsController;
+@synthesize cdsCheatManager;
 @synthesize cdsOutputList;
 
 @dynamic masterExecute;
 @dynamic isFrameSkipEnabled;
+@dynamic framesToSkipSetting;
 @dynamic coreState;
+@dynamic emulationPaused;
 @dynamic isSpeedLimitEnabled;
 @dynamic isCheatingEnabled;
 @dynamic speedScalar;
@@ -112,60 +122,80 @@ volatile bool execute = true;
 	}
 	
 	execControl = new ClientExecutionControl;
+	outputManager = new ClientEmulationOutputManager;
+	
+	bool useMetalRenderer = false;
+	
+#ifdef ENABLE_APPLE_METAL
+	const bool isMetalDisabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"Debug_DisableMetal"] ? true : false;
+	useMetalRenderer = !isMetalDisabled && IsOSXVersionSupported(10, 11, 0);
+#endif
+	
+	graphicsControl = new MacGraphicsControl(useMetalRenderer);
+	execControl->SetClientGraphicsControl(graphicsControl);
 	
 	_fpsTimer = nil;
 	_isTimerAtSecond = NO;
 	
 	cdsFirmware = nil;
-	cdsGPU = [[[[CocoaDSGPU alloc] init] autorelease] retain];
-	cdsController = [[[[CocoaDSController alloc] init] autorelease] retain];
-	cdsOutputList = [[[[NSMutableArray alloc] initWithCapacity:32] autorelease] retain];
+	cdsController = [[CocoaDSController alloc] init];
+	cdsCheatManager = [[CocoaDSCheatManager alloc] init];
+	cdsOutputList = [[NSMutableArray alloc] initWithCapacity:32];
+	
+	execControl->SetClientCheatManager([cdsCheatManager internalManager]);
+	
+	macDisplayOutputManager = ((MacGPUFetchObjectDisplayLink *)graphicsControl->GetFetchObject())->GetOutputManager();
 	
 	ClientInputHandler *inputHandler = [cdsController inputHandler];
 	inputHandler->SetClientExecutionController(execControl);
 	execControl->SetClientInputHandler(inputHandler);
 	execControl->SetWifiEmulationMode(WifiEmulationLevel_Off);
 	
-	spinlockMasterExecute = OS_SPINLOCK_INIT;
-	spinlockCdsController = OS_SPINLOCK_INIT;
+	_unfairlockMasterExecute = apple_unfairlock_create();
 	
 	threadParam.cdsCore = self;
 	
-	pthread_rwlock_init(&threadParam.rwlockOutputList, NULL);
 	pthread_mutex_init(&threadParam.mutexThreadExecute, NULL);
 	pthread_cond_init(&threadParam.condThreadExecute, NULL);
 	pthread_rwlock_init(&threadParam.rwlockCoreExecute, NULL);
 	
-	// The core emulation thread needs max priority since it is the sole
-	// producer thread for all output threads. Note that this is not being
-	// done for performance -- this is being done for timing accuracy. The
-	// core emulation thread is responsible for determining the emulator's
-	// timing. If one output thread interferes with timing, then it ends up
-	// affecting the whole emulator.
-	//
-	// Though it may be tempting to make this a real-time thread, it's best
-	// to keep this a normal thread. The core emulation thread can use up a
-	// lot of CPU time under certain conditions, which may interfere with
-	// other threads. (Example: Video tearing on display windows, even with
-	// V-sync enabled.)
+	if (CommonSettings.num_cores > 1)
+	{
+		// The core emulation thread needs max priority since it is the sole
+		// producer thread for all output threads. Note that this is not being
+		// done for performance -- this is being done for timing accuracy. The
+		// core emulation thread is responsible for determining the emulator's
+		// timing. If one output thread interferes with timing, then it ends up
+		// affecting the whole emulator.
+		//
+		// Though it may be tempting to make this a real-time thread, it's best
+		// to keep this a normal thread. The core emulation thread can use up a
+		// lot of CPU time under certain conditions, which may interfere with
+		// other threads. (Example: Video tearing on display windows, even with
+		// V-sync enabled.)
+		
+		pthread_attr_t threadAttr;
+		pthread_attr_init(&threadAttr);
+		pthread_attr_setschedpolicy(&threadAttr, SCHED_RR);
+		
+		struct sched_param sp;
+		memset(&sp, 0, sizeof(struct sched_param));
+		sp.sched_priority = 42;
+		pthread_attr_setschedparam(&threadAttr, &sp);
+		
+		pthread_create(&coreThread, &threadAttr, &RunCoreThread, &threadParam);
+		pthread_attr_destroy(&threadAttr);
+	}
+	else
+	{
+		pthread_create(&coreThread, NULL, &RunCoreThread, &threadParam);
+	}
 	
-	pthread_attr_t threadAttr;
-	pthread_attr_init(&threadAttr);
-	pthread_attr_setschedpolicy(&threadAttr, SCHED_RR);
-	
-	struct sched_param sp;
-	memset(&sp, 0, sizeof(struct sched_param));
-	sp.sched_priority = 42;
-	pthread_attr_setschedparam(&threadAttr, &sp);
-	
-	pthread_create(&coreThread, &threadAttr, &RunCoreThread, &threadParam);
-	pthread_attr_destroy(&threadAttr);
-	
-	[cdsGPU setOutputList:cdsOutputList rwlock:&threadParam.rwlockOutputList];
+	[cdsCheatManager setRwlockCoreExecute:&threadParam.rwlockCoreExecute];
 	
 	macOS_driver *newDriver = new macOS_driver;
 	newDriver->SetCoreThreadMutexLock(&threadParam.mutexThreadExecute);
-	newDriver->SetCoreExecuteRWLock(self.rwlockCoreExecute);
+	newDriver->SetCoreExecuteRWLock(&threadParam.rwlockCoreExecute);
 	newDriver->SetExecutionControl(execControl);
 	driver = newDriver;
 	
@@ -184,18 +214,31 @@ volatile bool execute = true;
 {
 	[self setCoreState:ExecutionBehavior_Pause];
 	
-	[self removeAllOutputs];
+	delete outputManager;
+	outputManager = NULL;
 	
-	[[cdsGPU sharedData] semaphoreFramebufferDestroy];
-	
-	[self setCdsController:nil];
 	[self setCdsFirmware:nil];
-	[self setCdsGPU:nil];
-	[self setCdsOutputList:nil];
+	
+	[cdsController release];
+	cdsController = nil;
+	
+	[cdsCheatManager release];
+	cdsCheatManager = nil;
+	
+	[cdsOutputList release];
+	cdsOutputList = nil;
+	
 	[self setErrorStatus:nil];
 	[self setExtFirmwareMACAddressString:nil];
 	[self setFirmwareMACAddressSelectionString:nil];
 	[self setCurrentSessionMACAddressString:nil];
+	
+	((MacGPUFetchObjectAsync *)graphicsControl->GetFetchObject())->SemaphoreFramebufferDestroy();
+	execControl->SetClientGraphicsControl(NULL);
+	delete graphicsControl;
+	graphicsControl = NULL;
+	
+	apple_unfairlock_destroy(_unfairlockMasterExecute);
 	
 	pthread_cancel(coreThread);
 	pthread_join(coreThread, NULL);
@@ -203,7 +246,6 @@ volatile bool execute = true;
 	
 	pthread_mutex_destroy(&threadParam.mutexThreadExecute);
 	pthread_cond_destroy(&threadParam.condThreadExecute);
-	pthread_rwlock_destroy(&threadParam.rwlockOutputList);
 	pthread_rwlock_destroy(&threadParam.rwlockCoreExecute);
 	
 	[self setIsGdbStubStarted:NO];
@@ -216,7 +258,7 @@ volatile bool execute = true;
 
 - (void) setMasterExecute:(BOOL)theState
 {
-	OSSpinLockLock(&spinlockMasterExecute);
+	apple_unfairlock_lock(_unfairlockMasterExecute);
 	
 	if (theState)
 	{
@@ -227,48 +269,16 @@ volatile bool execute = true;
 		emu_halt(EMUHALT_REASON_UNKNOWN, NDSErrorTag_BothCPUs);
 	}
 	
-	OSSpinLockUnlock(&spinlockMasterExecute);
+	apple_unfairlock_unlock(_unfairlockMasterExecute);
 }
 
 - (BOOL) masterExecute
 {
-	OSSpinLockLock(&spinlockMasterExecute);
+	apple_unfairlock_lock(_unfairlockMasterExecute);
 	const BOOL theState = (execute) ? YES : NO;
-	OSSpinLockUnlock(&spinlockMasterExecute);
+	apple_unfairlock_unlock(_unfairlockMasterExecute);
 	
 	return theState;
-}
-
-- (void) setCdsController:(CocoaDSController *)theController
-{
-	OSSpinLockLock(&spinlockCdsController);
-	
-	if (theController == cdsController)
-	{
-		OSSpinLockUnlock(&spinlockCdsController);
-		return;
-	}
-	
-	if (theController != nil)
-	{
-		[theController retain];
-	}
-	
-	pthread_mutex_lock(&threadParam.mutexThreadExecute);
-	[cdsController release];
-	cdsController = theController;
-	pthread_mutex_unlock(&threadParam.mutexThreadExecute);
-	
-	OSSpinLockUnlock(&spinlockCdsController);
-}
-
-- (CocoaDSController *) cdsController
-{
-	OSSpinLockLock(&spinlockCdsController);
-	CocoaDSController *theController = cdsController;
-	OSSpinLockUnlock(&spinlockCdsController);
-	
-	return theController;
 }
 
 - (void) setIsFrameSkipEnabled:(BOOL)enable
@@ -280,6 +290,25 @@ volatile bool execute = true;
 {
 	const bool enable = execControl->GetEnableFrameSkip();
 	return (enable) ? YES : NO;
+}
+
+- (void) setFramesToSkipSetting:(NSInteger)framesToSkip
+{
+	if (framesToSkip < 0)
+	{
+		framesToSkip = 0; // Actual frame skip values can't be negative.
+	}
+	else if (framesToSkip > MAX_FIXED_FRAMESKIP_VALUE)
+	{
+		framesToSkip = MAX_FIXED_FRAMESKIP_VALUE;
+	}
+	
+	execControl->SetFramesToSkipSetting((uint8_t)framesToSkip);
+}
+
+- (NSInteger) framesToSkipSetting
+{
+	return (NSInteger)execControl->GetFramesToSkipSetting();
 }
 
 - (void) setSpeedScalar:(CGFloat)scalar
@@ -602,57 +631,39 @@ volatile bool execute = true;
 	}
 	
 	pthread_mutex_lock(&threadParam.mutexThreadExecute);
-	
 	execControl->SetExecutionBehavior((ExecutionBehavior)coreState);
 	
-	pthread_rwlock_rdlock(&threadParam.rwlockOutputList);
+	char frameStatusCStr[64] = {0};
 	
 	switch ((ExecutionBehavior)coreState)
 	{
 		case ExecutionBehavior_Pause:
-		{
-			for (CocoaDSOutput *cdsOutput in cdsOutputList)
-			{
-				[cdsOutput setIdle:YES];
-			}
-			
-			[self setFrameStatus:[NSString stringWithFormat:@"%llu", (unsigned long long)[self frameNumber]]];
+			outputManager->SetIdleStateAll(true);
+			snprintf(frameStatusCStr, sizeof(frameStatusCStr), "%llu", (unsigned long long)[self frameNumber]);
 			[_fpsTimer invalidate];
 			_fpsTimer = nil;
 			break;
-		}
 			
 		case ExecutionBehavior_FrameAdvance:
-		{
-			for (CocoaDSOutput *cdsOutput in cdsOutputList)
-			{
-				[cdsOutput setIdle:NO];
-			}
-			
-			[self setFrameStatus:[NSString stringWithFormat:@"%llu", (unsigned long long)[self frameNumber]]];
+			outputManager->SetIdleStateAll(false);
+			snprintf(frameStatusCStr, sizeof(frameStatusCStr), "%llu", (unsigned long long)[self frameNumber]);
 			[_fpsTimer invalidate];
 			_fpsTimer = nil;
 			break;
-		}
 			
 		case ExecutionBehavior_Run:
 		{
-			for (CocoaDSOutput *cdsOutput in cdsOutputList)
-			{
-				[cdsOutput setIdle:NO];
-			}
-			
-			[self setFrameStatus:@"Executing..."];
-			
+			outputManager->SetIdleStateAll(false);
+			snprintf(frameStatusCStr, sizeof(frameStatusCStr), "%s", "Executing...");
+
 			if (_fpsTimer == nil)
 			{
 				_isTimerAtSecond = NO;
-				_fpsTimer = [[NSTimer alloc] initWithFireDate:[NSDate date]
-													 interval:0.5
-													   target:self
-													 selector:@selector(getTimedEmulatorStatistics:)
-													 userInfo:nil
-													  repeats:YES];
+				_fpsTimer = [NSTimer timerWithTimeInterval:0.5
+													target:self
+												  selector:@selector(getTimedEmulatorStatistics:)
+												  userInfo:nil
+												   repeats:YES];
 				
 				[[NSRunLoop currentRunLoop] addTimer:_fpsTimer forMode:NSRunLoopCommonModes];
 			}
@@ -660,32 +671,36 @@ volatile bool execute = true;
 		}
 			
 		case ExecutionBehavior_FrameJump:
-		{
-			for (CocoaDSOutput *cdsOutput in cdsOutputList)
-			{
-				if (![cdsOutput isKindOfClass:[CocoaDSDisplay class]])
-				{
-					[cdsOutput setIdle:YES];
-				}
-			}
-			
-			[self setFrameStatus:[NSString stringWithFormat:@"Jumping to frame %llu.", (unsigned long long)execControl->GetFrameJumpTarget()]];
+			outputManager->SetIdleStatePlatformAndType(PlatformTypeID_Any, ~(OutputTypeID_Video | OutputTypeID_HostDisplay), true);
+			snprintf(frameStatusCStr, sizeof(frameStatusCStr), "Jumping to frame %llu.", (unsigned long long)execControl->GetFrameJumpTarget());
 			[_fpsTimer invalidate];
 			_fpsTimer = nil;
 			break;
-		}
 			
 		default:
 			break;
 	}
 	
-	pthread_rwlock_unlock(&threadParam.rwlockOutputList);
-	
 	pthread_cond_signal(&threadParam.condThreadExecute);
 	pthread_mutex_unlock(&threadParam.mutexThreadExecute);
 	
-	[[self cdsGPU] respondToPauseState:(coreState == ExecutionBehavior_Pause)];
 	[[self cdsController] setHardwareMicPause:(coreState != ExecutionBehavior_Run)];
+	
+	// This method affects UI updates, but can also be called from a thread that is different from
+	// the main thread. When compiling against the macOS v10.13 SDK and earlier, UI updates were allowed
+	// when doing KVO changes on other threads. However, the macOS v10.14 SDK and later now require that
+	// any KVO changes that affect UI updates MUST be performed on the main thread. Therefore, we need
+	// to push the UI-related stuff to the main thread here.
+	NSAutoreleasePool *tempPool = [[NSAutoreleasePool alloc] init];
+	
+	NSDictionary *userInfo = [[NSDictionary alloc] initWithObjectsAndKeys:
+							  [NSNumber numberWithInteger:coreState], @"ExecutionState",
+							  [NSString stringWithCString:frameStatusCStr encoding:NSUTF8StringEncoding], @"FrameStatusString",
+							  nil];
+	[[NSNotificationCenter defaultCenter] postNotificationOnMainThreadName:@"org.desmume.DeSmuME.handleEmulatorExecutionState" object:self userInfo:userInfo];
+	[userInfo release];
+	
+	[tempPool release];
 }
 
 - (NSInteger) coreState
@@ -694,52 +709,57 @@ volatile bool execute = true;
 	return behavior;
 }
 
+- (void) setEmulationPaused:(BOOL)theState
+{
+	// Do nothing. This is for KVO-compliance only.
+	// This method (actually its corresponding getter method) is really intended for
+	// UI updates only. If you want to pause the emulator, call setCoreState: and pass
+	// to it a value of ExecutionBehavior_Pause.
+}
+
+- (BOOL) emulationPaused
+{
+	return (execControl->GetExecutionBehavior() == ExecutionBehavior_Pause) ? YES : NO;
+}
+
 - (void) setArm9ImageURL:(NSURL *)fileURL
 {
-	const char *filePath = (fileURL != NULL) ? [[fileURL path] cStringUsingEncoding:NSUTF8StringEncoding] : NULL;
-	execControl->SetARM9ImagePath(filePath);
+	execControl->SetARM9ImagePath([CocoaDSUtil cPathFromFileURL:fileURL]);
 }
 
 - (NSURL *) arm9ImageURL
 {
-	const char *filePath = execControl->GetARM9ImagePath();
-	return [NSURL fileURLWithPath:[NSString stringWithCString:filePath encoding:NSUTF8StringEncoding]];
+	return [CocoaDSUtil fileURLFromCPath:execControl->GetARM9ImagePath()];
 }
 
 - (void) setArm7ImageURL:(NSURL *)fileURL
 {
-	const char *filePath = (fileURL != NULL) ? [[fileURL path] cStringUsingEncoding:NSUTF8StringEncoding] : NULL;
-	execControl->SetARM7ImagePath(filePath);
+	execControl->SetARM7ImagePath([CocoaDSUtil cPathFromFileURL:fileURL]);
 }
 
 - (NSURL *) arm7ImageURL
 {
-	const char *filePath = execControl->GetARM7ImagePath();
-	return [NSURL fileURLWithPath:[NSString stringWithCString:filePath encoding:NSUTF8StringEncoding]];
+	return [CocoaDSUtil fileURLFromCPath:execControl->GetARM7ImagePath()];
 }
 
 - (void) setFirmwareImageURL:(NSURL *)fileURL
 {
-	const char *filePath = (fileURL != NULL) ? [[fileURL path] cStringUsingEncoding:NSUTF8StringEncoding] : NULL;
-	execControl->SetFirmwareImagePath(filePath);
+	execControl->SetFirmwareImagePath([CocoaDSUtil cPathFromFileURL:fileURL]);
 }
 
 - (NSURL *) firmwareImageURL
 {
-	const char *filePath = execControl->GetFirmwareImagePath();
-	return [NSURL fileURLWithPath:[NSString stringWithCString:filePath encoding:NSUTF8StringEncoding]];
+	return [CocoaDSUtil fileURLFromCPath:execControl->GetFirmwareImagePath()];
 }
 
 - (void) setSlot1R4URL:(NSURL *)fileURL
 {
-	const char *filePath = (fileURL != NULL) ? [[fileURL path] cStringUsingEncoding:NSUTF8StringEncoding] : NULL;
-	execControl->SetSlot1R4Path(filePath);
+	execControl->SetSlot1R4Path([CocoaDSUtil cPathFromFileURL:fileURL]);
 }
 
 - (NSURL *) slot1R4URL
 {
-	const char *filePath = execControl->GetSlot1R4Path();
-	return [NSURL fileURLWithPath:[NSString stringWithCString:filePath encoding:NSUTF8StringEncoding]];
+	return [CocoaDSUtil fileURLFromCPath:execControl->GetSlot1R4Path()];
 }
 
 - (void) updateFirmwareMACAddressString
@@ -782,24 +802,13 @@ volatile bool execute = true;
 
 - (BOOL) isSlot1Ejected
 {
-	const BOOL isEjected = (nds.cardEjected) ? YES : NO;
-	return isEjected;
+	return (execControl->IsSlot1Ejected()) ? YES : NO;
 }
 
 - (void) slot1Eject
 {
-	pthread_rwlock_wrlock(&threadParam.rwlockCoreExecute);
-	NDS_TriggerCardEjectIRQ();
-	pthread_rwlock_unlock(&threadParam.rwlockCoreExecute);
-	
+	execControl->PerformSlot1Eject();
 	[self setSlot1StatusText:NSSTRING_STATUS_SLOT1_NO_DEVICE];
-}
-
-- (void) changeRomSaveType:(NSInteger)saveTypeID
-{
-	pthread_rwlock_wrlock(&threadParam.rwlockCoreExecute);
-	[CocoaDSRom changeRomSaveType:saveTypeID];
-	pthread_rwlock_unlock(&threadParam.rwlockCoreExecute);
 }
 
 - (void) updateExecutionSpeedStatus
@@ -879,20 +888,10 @@ volatile bool execute = true;
 	// count every other instance the timer fires.
 	_isTimerAtSecond = !_isTimerAtSecond;
 	
-	pthread_rwlock_rdlock(&threadParam.rwlockOutputList);
-	
-	for (CocoaDSOutput *cdsOutput in cdsOutputList)
+	if (_isTimerAtSecond)
 	{
-		if ([cdsOutput isKindOfClass:[CocoaDSDisplay class]])
-		{
-			if (_isTimerAtSecond)
-			{
-				[(CocoaDSDisplay *)cdsOutput takeFrameCount];
-			}
-		}
+		macDisplayOutputManager->TakeFrameCountAll();
 	}
-	
-	pthread_rwlock_unlock(&threadParam.rwlockOutputList);
 }
 
 - (NSUInteger) frameNumber
@@ -900,35 +899,19 @@ volatile bool execute = true;
 	return (NSUInteger)execControl->GetFrameIndex();
 }
 
-- (void) addOutput:(CocoaDSOutput *)theOutput
+- (void) addOutput:(ClientEmulationOutput *)theOutput
 {
-	pthread_rwlock_wrlock(&threadParam.rwlockOutputList);
-	
-	if ([theOutput isKindOfClass:[CocoaDSDisplay class]])
-	{
-		[theOutput setRwlockProducer:NULL];
-	}
-	else
-	{
-		[theOutput setRwlockProducer:[self rwlockCoreExecute]];
-	}
-	
-	[[self cdsOutputList] addObject:theOutput];
-	pthread_rwlock_unlock(&threadParam.rwlockOutputList);
+	outputManager->Register(theOutput, &threadParam.rwlockCoreExecute);
 }
 
-- (void) removeOutput:(CocoaDSOutput *)theOutput
+- (void) removeOutput:(ClientEmulationOutput *)theOutput
 {
-	pthread_rwlock_wrlock(&threadParam.rwlockOutputList);
-	[[self cdsOutputList] removeObject:theOutput];
-	pthread_rwlock_unlock(&threadParam.rwlockOutputList);
+	outputManager->Unregister(theOutput);
 }
 
 - (void) removeAllOutputs
 {
-	pthread_rwlock_wrlock(&threadParam.rwlockOutputList);
-	[[self cdsOutputList] removeAllObjects];
-	pthread_rwlock_unlock(&threadParam.rwlockOutputList);
+	outputManager->UnregisterAll();
 }
 
 - (NSString *) cpuEmulationEngineString
@@ -968,13 +951,18 @@ volatile bool execute = true;
 		return NO;
 	}
 	
-	std::string sramPath = (sramURL != nil) ? [[sramURL path] cStringUsingEncoding:NSUTF8StringEncoding] : "";
-	const char *fileName = [[fileURL path] cStringUsingEncoding:NSUTF8StringEncoding];
+	const char *cSramPath = [CocoaDSUtil cPathFromFileURL:sramURL];
+	std::string sramPath = (cSramPath != NULL) ? std::string(cSramPath) : "";
+	const char *fileName = [CocoaDSUtil cPathFromFileURL:fileURL];
 	
-	NSDate *currentDate = [NSDate date];
-	NSString *currentDateStr = [currentDate descriptionWithCalendarFormat:@"%Y %m %d %H %M %S %F"
-																 timeZone:nil
-																   locale:[[NSUserDefaults standardUserDefaults] dictionaryRepresentation]];
+	NSDateFormatter *df = [[NSDateFormatter alloc] init];
+	[df setDateFormat:@"Y M d H m s SSS"];
+	
+	 // Copy the current date into a formatted string.
+	NSString *dateString = [df stringFromDate:[NSDate date]];
+	
+	[df release];
+	df = nil;
 	
 	int dateYear = 2009;
 	int dateMonth = 1;
@@ -983,8 +971,8 @@ volatile bool execute = true;
 	int dateMinute = 0;
 	int dateSecond = 0;
 	int dateMillisecond = 0;
-	const char *dateCStr = [currentDateStr cStringUsingEncoding:NSUTF8StringEncoding];
-	sscanf(dateCStr, "%i %i %i %i %i %i %i", &dateYear, &dateMonth, &dateDay, &dateHour, &dateMinute, &dateSecond, &dateMillisecond);
+	sscanf([dateString cStringUsingEncoding:NSUTF8StringEncoding], "%i %i %i %i %i %i %i",
+		   &dateYear, &dateMonth, &dateDay, &dateHour, &dateMinute, &dateSecond, &dateMillisecond);
 	
 	DateTime rtcDate = DateTime(dateYear,
 								dateMonth,
@@ -1113,11 +1101,21 @@ volatile bool execute = true;
 
 static void* RunCoreThread(void *arg)
 {
+#if defined(MAC_OS_X_VERSION_10_6) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_6)
+	if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber10_6)
+	{
+		pthread_setname_np("Emulation Core");
+	}
+#endif
+	
 	CoreThreadParam *param = (CoreThreadParam *)arg;
 	CocoaDSCore *cdsCore = (CocoaDSCore *)param->cdsCore;
+	ClientCheatManager *cheatManager = [[cdsCore cdsCheatManager] internalManager];
 	ClientExecutionControl *execControl = [cdsCore execControl];
+	MacGraphicsControl *graphicsControl = (MacGraphicsControl *)execControl->GetClientGraphicsControl();
+	ClientEmulationOutputManager *outputManager = [cdsCore outputManager];
+	ClientDisplayViewOutputManager *macDisplayOutputManager = [cdsCore macDisplayOutputManager];
 	ClientInputHandler *inputHandler = execControl->GetClientInputHandler();
-	NSMutableArray *cdsOutputList = [cdsCore cdsOutputList];
 	const NDSFrameInfo &ndsFrameInfo = execControl->GetNDSFrameInfo();
 	ClientAVCaptureObject *avCaptureObject = NULL;
 	
@@ -1138,7 +1136,7 @@ static void* RunCoreThread(void *arg)
 	ExecutionBehavior lastBehavior = ExecutionBehavior_Pause;
 	uint64_t frameJumpTarget = 0;
 	
-	[[[cdsCore cdsGPU] sharedData] semaphoreFramebufferCreate];
+	((MacGPUFetchObjectAsync *)graphicsControl->GetFetchObject())->SemaphoreFramebufferCreate();
 	
 	do
 	{
@@ -1189,12 +1187,21 @@ static void* RunCoreThread(void *arg)
 			avCaptureObject = NULL;
 		}
 		
+		outputManager->NDSExecConfigureAll();
+		
 		// Execute the frame and increment the frame counter.
 		pthread_rwlock_wrlock(&param->rwlockCoreExecute);
+		outputManager->NDSExecPreAll();
+		cheatManager->ApplyToMaster();
+		cheatManager->ApplyPendingInternalCheatWrites();
 		NDS_exec<false>();
 		SPU_Emulate_user();
+		
+		outputManager->NDSExecPostAll();
 		execControl->FetchOutputPostNDSExec();
 		pthread_rwlock_unlock(&param->rwlockCoreExecute);
+		
+		outputManager->DispatchAll(MESSAGE_EMU_FRAME_PROCESSED);
 		
 		// Check if an internal execution error occurred that halted the emulation.
 		if (!execute)
@@ -1204,7 +1211,10 @@ static void* RunCoreThread(void *arg)
 			
 			inputHandler->SetHardwareMicPause(true);
 			inputHandler->ClearAverageMicLevel();
+			
+			NSAutoreleasePool *tempPool = [[NSAutoreleasePool alloc] init];
 			inputHandler->ReportAverageMicLevel();
+			[tempPool release];
 			
 			[cdsCore postNDSError:ndsError];
 			continue;
@@ -1215,11 +1225,14 @@ static void* RunCoreThread(void *arg)
 			avCaptureObject->StreamWriteStart();
 		}
 		
-		// Make sure that the mic level is updated at least once every 8 frames, regardless
+		// Make sure that the mic level is updated at least once every 4 frames, regardless
 		// of whether the NDS actually reads the mic or not.
-		if ((ndsFrameInfo.frameIndex & 0x07) == 0x07)
+		if ((ndsFrameInfo.frameIndex & 0x03) == 0x03)
 		{
+			NSAutoreleasePool *tempPool = [[NSAutoreleasePool alloc] init];
 			inputHandler->ReportAverageMicLevel();
+			[tempPool release];
+			
 			inputHandler->ClearAverageMicLevel();
 		}
 		
@@ -1227,7 +1240,7 @@ static void* RunCoreThread(void *arg)
 		
 		if ( (behavior == ExecutionBehavior_Run) || (behavior == ExecutionBehavior_FrameJump) )
 		{
-			if ((ndsFrameInfo.frameIndex & 0x1F) == 0x1F)
+			if ((ndsFrameInfo.frameIndex & 0x3F) == 0x3F)
 			{
 				if (executionSpeedAverageFramesCollected > 0.0001)
 				{
@@ -1277,34 +1290,19 @@ static void* RunCoreThread(void *arg)
 			executionSpeedAverageFramesCollected = 0.0;
 		}
 		
-		pthread_rwlock_rdlock(&param->rwlockOutputList);
-		
 		switch (behavior)
 		{
 			case ExecutionBehavior_Run:
 			case ExecutionBehavior_FrameAdvance:
 			case ExecutionBehavior_FrameJump:
 			{
-				for (CocoaDSOutput *cdsOutput in cdsOutputList)
-				{
-					if ([cdsOutput isKindOfClass:[CocoaDSDisplay class]])
-					{
-						[(CocoaDSDisplay *)cdsOutput setNDSFrameInfo:ndsFrameInfo];
-						
-						if (framesToSkip == 0)
-						{
-							[cdsOutput doCoreEmuFrame];
-						}
-					}
-				}
+				macDisplayOutputManager->SetNDSFrameInfoToAll(ndsFrameInfo);
 				break;
 			}
 				
 			default:
 				break;
 		}
-		
-		pthread_rwlock_unlock(&param->rwlockOutputList);
 		
 		switch (behavior)
 		{
@@ -1319,8 +1317,16 @@ static void* RunCoreThread(void *arg)
 					}
 					else
 					{
-						const double frameTimeBias = (lastExecutionSpeedDifference > 0.0) ? 1.0 - lastExecutionSpeedDifference : 1.0;
-						execControl->SetFramesToSkip( execControl->CalculateFrameSkip(startTime, frameTime * frameTimeBias) );
+						const uint8_t framesToSkipSetting = execControl->GetFramesToSkipSettingApplied();
+						if (framesToSkipSetting == 0) // A value of 0 is interpreted as 'automatic'.
+						{
+							const double frameTimeBias = (lastExecutionSpeedDifference > 0.0) ? 1.0 - lastExecutionSpeedDifference : 1.0;
+							execControl->SetFramesToSkip( execControl->CalculateFrameSkip(startTime, frameTime * frameTimeBias) );
+						}
+						else
+						{
+							execControl->SetFramesToSkip(framesToSkipSetting);
+						}
 					}
 				}
 				break;

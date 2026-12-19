@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -20,11 +20,13 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
-#include <libkern/OSAtomic.h>
+#include "../utilities.h"
 
 #include <mach/task.h>
 #include <mach/semaphore.h>
 #include <mach/sync_policy.h>
+
+#include <queue>
 
 #import "DisplayViewCALayer.h"
 #import "../cocoa_GPU.h"
@@ -83,9 +85,14 @@ struct DisplayViewShaderProperties
 };
 typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 
-@interface MetalDisplayViewSharedData : MacClientSharedObject
+@interface MetalDisplayViewSharedData : NSObject
 {
+	MacGPUFetchObjectDisplayLink *GPUFetchObject;
+	
 	id<MTLDevice> device;
+	NSString *name;
+	NSString *description;
+	
 	id<MTLCommandQueue> _fetchCommandQueue;
 	id<MTLCommandQueue> commandQueue;
 	id<MTLLibrary> defaultLibrary;
@@ -95,8 +102,9 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 	id<MTLComputePipelineState> _fetch888Pipeline;
 	id<MTLComputePipelineState> _fetch555ConvertOnlyPipeline;
 	id<MTLComputePipelineState> _fetch666ConvertOnlyPipeline;
+	id<MTLComputePipelineState> _fetch888ConvertOnlyPipeline;
 	id<MTLComputePipelineState> deposterizePipeline;
-	id<MTLRenderPipelineState> hudPipeline;
+	id<MTLRenderPipelineState> hudBGRAPipeline;
 	id<MTLRenderPipelineState> hudRGBAPipeline;
 	
 	id<MTLSamplerState> samplerHUDBox;
@@ -137,12 +145,17 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 	MTLSize deposterizeThreadGroupsPerGrid;
 }
 
+@property (assign, nonatomic) MacGPUFetchObjectDisplayLink *GPUFetchObject;
+
 @property (readonly, nonatomic) id<MTLDevice> device;
+@property (readonly, nonatomic) NSString *name;
+@property (readonly, nonatomic) NSString *description;
+
 @property (readonly, nonatomic) id<MTLCommandQueue> commandQueue;
 @property (readonly, nonatomic) id<MTLLibrary> defaultLibrary;
 
 @property (readonly, nonatomic) id<MTLComputePipelineState> deposterizePipeline;
-@property (readonly, nonatomic) id<MTLRenderPipelineState> hudPipeline;
+@property (readonly, nonatomic) id<MTLRenderPipelineState> hudBGRAPipeline;
 @property (readonly, nonatomic) id<MTLRenderPipelineState> hudRGBAPipeline;
 @property (readonly, nonatomic) id<MTLSamplerState> samplerHUDBox;
 @property (readonly, nonatomic) id<MTLSamplerState> samplerHUDText;
@@ -167,19 +180,17 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 - (void) fetchNativeDisplayByID:(const NDSDisplayID)displayID bufferIndex:(const u8)bufferIndex blitCommandEncoder:(id<MTLBlitCommandEncoder>)bce;
 - (void) fetchCustomDisplayByID:(const NDSDisplayID)displayID bufferIndex:(const u8)bufferIndex blitCommandEncoder:(id<MTLBlitCommandEncoder>)bce;
 
-- (void) flushMultipleViews:(const std::vector<ClientDisplay3DView *> &)cdvFlushList timeStampNow:(const CVTimeStamp *)timeStampNow timeStampOutput:(const CVTimeStamp *)timeStampOutput;
+- (void) flushMultipleViews:(const std::vector<ClientDisplayViewInterface *> &)cdvFlushList timeStampNow:(uint64_t)timeStampNow timeStampOutput:(uint64_t)timeStampOutput;
 
 @end
 
 @interface MacMetalDisplayPresenterObject : NSObject
 {
 	ClientDisplay3DPresenter *cdp;
-	MetalDisplayViewSharedData *sharedData;
 	
 	MTLRenderPassDescriptor *_outputRenderPassDesc;
 	MTLRenderPassColorAttachmentDescriptor *colorAttachment0Desc;
 	id<MTLComputePipelineState> pixelScalePipeline;
-	id<MTLRenderPipelineState> outputRGBAPipeline;
 	id<MTLRenderPipelineState> outputDrawablePipeline;
 	MTLPixelFormat drawableFormat;
 	
@@ -208,7 +219,7 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 	BOOL needsScreenVerticesUpdate;
 	BOOL needsHUDVerticesUpdate;
 	
-	OSSpinLock _spinlockRenderBufferStates[RENDER_BUFFER_COUNT];
+	apple_unfairlock_t _unfairlockRenderBufferStates[RENDER_BUFFER_COUNT];
 	dispatch_semaphore_t _semRenderBuffers[RENDER_BUFFER_COUNT];
 	volatile ClientDisplayBufferState _renderBufferState[RENDER_BUFFER_COUNT];
 	
@@ -217,10 +228,9 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 }
 
 @property (readonly, nonatomic) ClientDisplay3DPresenter *cdp;
-@property (assign, nonatomic) MetalDisplayViewSharedData *sharedData;
+@property (readonly, nonatomic) MetalDisplayViewSharedData *sharedData;
 @property (readonly, nonatomic) MTLRenderPassColorAttachmentDescriptor *colorAttachment0Desc;
 @property (retain) id<MTLComputePipelineState> pixelScalePipeline;
-@property (retain) id<MTLRenderPipelineState> outputRGBAPipeline;
 @property (retain) id<MTLRenderPipelineState> outputDrawablePipeline;
 @property (assign) MTLPixelFormat drawableFormat;
 @property (retain) id<MTLBuffer> bufCPUFilterDstMain;
@@ -248,12 +258,13 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 			   hudPipelineState:(id<MTLRenderPipelineState>)hudPipelineState
 					texDisplays:(MetalTexturePair)texDisplay
 						   mrfi:(MetalRenderFrameInfo)mrfi
-						doYFlip:(BOOL)willFlip;
+						doYFlip:(BOOL)willFlip
+					   doSwapRB:(BOOL)willSwapRB;
 - (void) renderStartAtIndex:(uint8_t)index;
 - (void) renderFinishAtIndex:(uint8_t)index;
 - (ClientDisplayBufferState) renderBufferStateAtIndex:(uint8_t)index;
 - (void) setRenderBufferState:(ClientDisplayBufferState)bufferState index:(uint8_t)index;
-- (void) renderToBuffer:(uint32_t *)dstBuffer;
+- (void) renderToBuffer:(Color4u8 *)dstBuffer;
 
 @end
 
@@ -262,7 +273,7 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 	MacDisplayLayeredView *_cdv;
 	MacMetalDisplayPresenterObject *presenterObject;
 	dispatch_semaphore_t _semDrawable;
-	id<CAMetalDrawable> _currentDrawable;
+	std::queue< id<CAMetalDrawable> > *_drawableQueue;
 	id<CAMetalDrawable> layerDrawable0;
 	id<CAMetalDrawable> layerDrawable1;
 	id<CAMetalDrawable> layerDrawable2;
@@ -285,12 +296,12 @@ typedef DisplayViewShaderProperties DisplayViewShaderProperties;
 
 #pragma mark -
 
-class MacMetalFetchObject : public GPUClientFetchObject
+class MacMetalFetchObject : public MacGPUFetchObjectDisplayLink
 {
 protected:
 	bool _useDirectToCPUFilterPipeline;
-	uint32_t *_srcNativeCloneMaster;
-	uint32_t *_srcNativeClone[2][METAL_FETCH_BUFFER_COUNT];
+	Color4u8 *_srcNativeCloneMaster;
+	Color4u8 *_srcNativeClone[2][METAL_FETCH_BUFFER_COUNT];
 	pthread_rwlock_t _srcCloneRWLock[2][METAL_FETCH_BUFFER_COUNT];
 	
 	virtual void _FetchNativeDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex);
@@ -301,20 +312,23 @@ public:
 	virtual ~MacMetalFetchObject();
 	
 	virtual void Init();
-	virtual void CopyFromSrcClone(uint32_t *dstBufferPtr, const NDSDisplayID displayID, const u8 bufferIndex);
+	virtual void CopyFromSrcClone(Color4u8 *dstBufferPtr, const NDSDisplayID displayID, const u8 bufferIndex);
 	virtual void SetFetchBuffers(const NDSDisplayInfo &currentDisplayInfo);
 	virtual void FetchFromBufferIndex(const u8 index);
+	
+	virtual void FlushMultipleViews(const std::vector<ClientDisplayViewInterface *> &cdvFlushList, uint64_t timeStampNow, uint64_t timeStampOutput);
 };
 
 #pragma mark -
 
-class MacMetalDisplayPresenter : public ClientDisplay3DPresenter, public MacDisplayPresenterInterface
+class MacMetalDisplayPresenter : public ClientDisplay3DPresenter
 {
 private:
-	void __InstanceInit(MacClientSharedObject *sharedObject);
+	void __InstanceInit(MetalDisplayViewSharedData *sharedObject);
 	
 protected:
 	MacMetalDisplayPresenterObject *_presenterObject;
+	MetalDisplayViewSharedData *_sharedData;
 	pthread_mutex_t _mutexProcessPtr;
 	dispatch_semaphore_t _semCPUFilter[2];
 	
@@ -324,11 +338,13 @@ protected:
 	virtual void _UpdateClientSize();
 	virtual void _UpdateViewScale();
 	virtual void _LoadNativeDisplayByID(const NDSDisplayID displayID);
+	virtual void _LoadCustomDisplayByID(const NDSDisplayID displayID);
 	virtual void _ResizeCPUPixelScaler(const VideoFilterTypeID filterID);
 	
 public:
 	MacMetalDisplayPresenter();
-	MacMetalDisplayPresenter(MacClientSharedObject *sharedObject);
+	MacMetalDisplayPresenter(MetalDisplayViewSharedData *sharedObject);
+	MacMetalDisplayPresenter(MetalDisplayViewSharedData *sharedObject, const ClientDisplayPresenterProperties &cdpp);
 	virtual ~MacMetalDisplayPresenter();
 	
 	MacMetalDisplayPresenterObject* GetPresenterObject() const;
@@ -336,7 +352,8 @@ public:
 	dispatch_semaphore_t GetCPUFilterSemaphore(const NDSDisplayID displayID);
 	
 	virtual void Init();
-	virtual void SetSharedData(MacClientSharedObject *sharedObject);
+	MetalDisplayViewSharedData* GetSharedData();
+	virtual void SetSharedData(MetalDisplayViewSharedData *sharedObject);
 	virtual void CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, const size_t glyphTileSize, GlyphInfo *glyphInfo);
 	
 	// NDS screen filters
@@ -348,20 +365,21 @@ public:
 	virtual void ProcessDisplays();
 	virtual void UpdateLayout();
 	
-	virtual void CopyFrameToBuffer(uint32_t *dstBuffer);
+	virtual void CopyFrameToBuffer(Color4u8 *dstBuffer);
 };
 
 class MacMetalDisplayView : public MacDisplayLayeredView
 {
 private:
-	void __InstanceInit(MacClientSharedObject *sharedObject);
+	void __InstanceInit(MetalDisplayViewSharedData *sharedObject, const ClientDisplayPresenterProperties &cdpp);
 	
 protected:
-	OSSpinLock _spinlockViewNeedsFlush;
+	apple_unfairlock_t _unfairlockViewNeedsFlush;
 	
 public:
 	MacMetalDisplayView();
-	MacMetalDisplayView(MacClientSharedObject *sharedObject);
+	MacMetalDisplayView(MetalDisplayViewSharedData *sharedObject);
+	MacMetalDisplayView(MetalDisplayViewSharedData *sharedObject, const ClientDisplayPresenterProperties &cdpp);
 	virtual ~MacMetalDisplayView();
 	
 	virtual void Init();

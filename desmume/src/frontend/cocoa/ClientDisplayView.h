@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
  
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -112,18 +112,60 @@ typedef struct ClientFrameInfo ClientFrameInfo;
 
 struct ClientDisplayPresenterProperties
 {
+	// These are the primary members of this struct. All other members will have some
+	// dependence on these, and so it is always important to assign them valid values
+	// before passing this struct to any related methods.
 	ClientDisplayMode mode;
 	ClientDisplayLayout layout;
 	ClientDisplayOrder order;
 	double gapScale;
 	double rotation;
-	double clientWidth;
-	double clientHeight;
 	
-	double normalWidth;
-	double normalHeight;
-	double viewScale;
-	double gapDistance;
+	// The screen scale is the primary size multiplier for the NDS screen layout, as
+	// drawn into the viewport.
+	double screenScale;
+	
+	// The client scale is a secondary size multiplier that is applied to the NDS
+	// screen layout. It is used in tandem with the actual viewport size for the
+	// support of HiDPI viewports.
+	double clientScale;
+	
+	// The "logical viewport size" represents the size of the viewport that matches
+	// the size of client-side GUI windows and viewports.
+	double viewportLogicalWidth;
+	double viewportLogicalHeight;
+	
+	// The "actual viewport size" is the same as the logical viewport size, but with
+	// client-side scaling applied. This is intended for supporting HiDPI viewports.
+	double viewportActualWidth;
+	double viewportActualHeight;
+	
+	// The HUD glyph "tile" size is the dimensional size of each ASCII glyph, in pixels,
+	// calculated by multiplying a constant with the client-side scaling. The actual HUD
+	// glyph size used for display is scaled from the tile size.
+	size_t hudGlyphTileSize;
+	size_t hudGlyphSize;
+	
+	// The gap distance is the actual unit distance between the main and touch screens.
+	// It is calculated by multiplying a constant with the gap scaling and the screen
+	// scaling.
+	double screenGapDistance;
+	
+	// The "normal size" represents the size of the NDS screen layout by taking into
+	// account the display mode, display layout, and gap scaling. However, the "normal
+	// size" does not take apply any rotation or scaling.
+	double screenNormalWidth;
+	double screenNormalHeight;
+	
+	// This is the same as the normal size, but with rotation applied.
+	double screenUnscaledRotatedWidth;
+	double screenUnscaledRotatedHeight;
+	
+	// This is the normal size with both rotation and screen scaling applied.
+	// This size only encompasses the NDS screens themselves, and will always fit within
+	// logical viewport size.
+	double screenTransformedWidth;
+	double screenTransformedHeight;
 };
 typedef struct ClientDisplayPresenterProperties ClientDisplayPresenterProperties;
 
@@ -139,8 +181,8 @@ private:
 	void __InstanceInit(const ClientDisplayPresenterProperties &props);
 	
 protected:
-	ClientDisplayPresenterProperties _renderProperty;
-	ClientDisplayPresenterProperties _stagedProperty;
+	ClientDisplayPresenterProperties _propsPending;
+	ClientDisplayPresenterProperties _propsApplied;
 	GPUClientFetchObject *_fetchObject;
 	
 	bool _useDeposterize;
@@ -151,9 +193,8 @@ protected:
 	bool _isSelectedDisplayEnabled[2];
 	NDSDisplayID _selectedSourceForDisplay[2];
 	
-	double _scaleFactor;
-	
 	double _hudObjectScale;
+	bool _isHUDRenderMipmapped;
 	bool _isHUDVisible;
 	bool _showExecutionSpeed;
 	bool _showVideoFPS;
@@ -164,16 +205,16 @@ protected:
 	bool _showRTC;
 	bool _showInputs;
 	
-	uint32_t _hudColorExecutionSpeed;
-	uint32_t _hudColorVideoFPS;
-	uint32_t _hudColorRender3DFPS;
-	uint32_t _hudColorFrameIndex;
-	uint32_t _hudColorLagFrameCount;
-	uint32_t _hudColorCPULoadAverage;
-	uint32_t _hudColorRTC;
-	uint32_t _hudColorInputAppliedAndPending;
-	uint32_t _hudColorInputAppliedOnly;
-	uint32_t _hudColorInputPendingOnly;
+	Color4u8 _hudColorExecutionSpeed;
+	Color4u8 _hudColorVideoFPS;
+	Color4u8 _hudColorRender3DFPS;
+	Color4u8 _hudColorFrameIndex;
+	Color4u8 _hudColorLagFrameCount;
+	Color4u8 _hudColorCPULoadAverage;
+	Color4u8 _hudColorRTC;
+	Color4u8 _hudColorInputAppliedAndPending;
+	Color4u8 _hudColorInputAppliedOnly;
+	Color4u8 _hudColorInputPendingOnly;
 	
 	ClientFrameInfo _clientFrameInfo;
 	NDSFrameInfo _ndsFrameInfo;
@@ -186,11 +227,11 @@ protected:
 	
 	FT_Library _ftLibrary;
 	const char *_lastFontFilePath;
+	uint8_t *_hudFontFileCache;
+	size_t _hudFontFileCacheSize;
 	GlyphInfo _glyphInfo[256];
-	size_t _glyphSize;
-	size_t _glyphTileSize;
 	
-	uint32_t *_vfMasterDstBuffer;
+	Color4u8 *_vfMasterDstBuffer;
 	size_t _vfMasterDstBufferSize;
 	VideoFilter *_vf[2];
 	
@@ -216,9 +257,6 @@ public:
 	virtual ~ClientDisplayPresenter();
 	
 	virtual void Init();
-	
-	double GetScaleFactor() const;
-	virtual void SetScaleFactor(const double scaleFactor);
 		
 	// NDS screen layout
 	const ClientDisplayPresenterProperties& GetPresenterProperties() const;
@@ -250,13 +288,16 @@ public:
 	// HUD appearance
 	const char* GetHUDFontPath() const;
 	void SetHUDFontPath(const char *filePath);
-	virtual void LoadHUDFont();
+	virtual void LoadHUDFont(const size_t glyphSize, const size_t glyphTileSize);
 	virtual void CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, const size_t glyphTileSize, GlyphInfo *glyphInfo);
 	virtual void SetHUDInfo(const ClientFrameInfo &clientFrameInfo, const NDSFrameInfo &ndsFrameInfo);
 	
 	const std::string& GetHUDString();
 	float GetHUDObjectScale() const;
 	virtual void SetHUDObjectScale(float objectScale);
+	
+	bool WillHUDRenderMipmapped() const;
+	void SetHUDRenderMipmapped(const bool mipmapState);
 	
 	bool GetHUDVisibility() const;
 	virtual void SetHUDVisibility(const bool visibleState);
@@ -276,27 +317,28 @@ public:
 	virtual void SetHUDShowRTC(const bool visibleState);
 	bool GetHUDShowInput() const;
 	virtual void SetHUDShowInput(const bool visibleState);
-	uint32_t GetHUDColorExecutionSpeed() const;
-	virtual void SetHUDColorExecutionSpeed(uint32_t color32);
-	uint32_t GetHUDColorVideoFPS() const;
-	virtual void SetHUDColorVideoFPS(uint32_t color32);
-	uint32_t GetHUDColorRender3DFPS() const;
-	virtual void SetHUDColorRender3DFPS(uint32_t color32);
-	uint32_t GetHUDColorFrameIndex() const;
-	virtual void SetHUDColorFrameIndex(uint32_t color32);
-	uint32_t GetHUDColorLagFrameCount() const;
-	virtual void SetHUDColorLagFrameCount(uint32_t color32);
-	uint32_t GetHUDColorCPULoadAverage() const;
-	virtual void SetHUDColorCPULoadAverage(uint32_t color32);
-	uint32_t GetHUDColorRTC() const;
-	virtual void SetHUDColorRTC(uint32_t color32);
-	uint32_t GetHUDColorInputPendingAndApplied() const;
-	virtual void SetHUDColorInputPendingAndApplied(uint32_t color32);
-	uint32_t GetHUDColorInputAppliedOnly() const;
-	virtual void SetHUDColorInputAppliedOnly(uint32_t color32);
-	uint32_t GetHUDColorInputPendingOnly() const;
-	virtual void SetHUDColorInputPendingOnly(uint32_t color32);
-	uint32_t GetInputColorUsingStates(bool pendingState, bool appliedState);
+	Color4u8 GetHUDColorExecutionSpeed() const;
+	virtual void SetHUDColorExecutionSpeed(Color4u8 color32);
+	Color4u8 GetHUDColorVideoFPS() const;
+	virtual void SetHUDColorVideoFPS(Color4u8 color32);
+	Color4u8 GetHUDColorRender3DFPS() const;
+	virtual void SetHUDColorRender3DFPS(Color4u8 color32);
+	Color4u8 GetHUDColorFrameIndex() const;
+	virtual void SetHUDColorFrameIndex(Color4u8 color32);
+	Color4u8 GetHUDColorLagFrameCount() const;
+	virtual void SetHUDColorLagFrameCount(Color4u8 color32);
+	Color4u8 GetHUDColorCPULoadAverage() const;
+	virtual void SetHUDColorCPULoadAverage(Color4u8 color32);
+	Color4u8 GetHUDColorRTC() const;
+	virtual void SetHUDColorRTC(Color4u8 color32);
+	Color4u8 GetHUDColorInputPendingAndApplied() const;
+	virtual void SetHUDColorInputPendingAndApplied(Color4u8 color32);
+	Color4u8 GetHUDColorInputAppliedOnly() const;
+	virtual void SetHUDColorInputAppliedOnly(Color4u8 color32);
+	Color4u8 GetHUDColorInputPendingOnly() const;
+	virtual void SetHUDColorInputPendingOnly(Color4u8 color32);
+	Color4u8 GetInputColorUsingStates(bool pendingState, bool appliedState);
+	
 	bool HUDNeedsUpdate();
 	void ClearHUDNeedsUpdate();
 	
@@ -308,7 +350,7 @@ public:
 	virtual void ProcessDisplays();
 	virtual void UpdateLayout();
 	
-	virtual void CopyFrameToBuffer(uint32_t *dstBuffer);
+	virtual void CopyFrameToBuffer(Color4u8 *dstBuffer);
 	
 	// Emulator interface
 	const NDSDisplayInfo& GetEmuDisplayInfo() const;
@@ -324,13 +366,26 @@ public:
 	
 	static void CalculateNormalSize(const ClientDisplayMode mode, const ClientDisplayLayout layout, const double gapScale,
 									double &outWidth, double &outHeight);
+	
+	static ClientDisplayPresenterProperties GetDefaultProperties();
+	
+	static void CalculateViewPropertiesWithScreenScalarOnly(ClientDisplayPresenterProperties &inoutViewProps, double screenScale);
+	static void CalculateViewPropertiesWithClientScalarOnly(ClientDisplayPresenterProperties &inoutViewProps, double clientScale);
+	static void CalculateViewPropertiesWithAllScalars(ClientDisplayPresenterProperties &inoutViewProps, double screenScale, double clientScale);
+	
+	static void CalculateViewPropertiesWithLogicalViewportSize(ClientDisplayPresenterProperties &inoutViewProps, double logicalWidth, double logicalHeight, double clientScale);
+	static double CalculateViewPropertiesWithLogicalViewportSizeZoomed(ClientDisplayPresenterProperties &inoutViewProps, double logicalWidth, double logicalHeight, double clientScale);
+	static void CalculateViewPropertiesWithActualViewportSize(ClientDisplayPresenterProperties &inoutViewProps, double actualWidth, double actualHeight, double clientScale);
+	static double CalculateViewPropertiesWithActualViewportSizeZoomed(ClientDisplayPresenterProperties &inoutViewProps, double actualWidth, double actualHeight, double clientScale);
+	
+	static double CalculateHUDObjectScale(const ClientDisplayPresenterProperties &inViewProps);
 };
 
 class ClientDisplayViewInterface
 {
 protected:
 	InitialTouchPressMap *_initialTouchInMajorDisplay;
-	int64_t _displayViewID;
+	int32_t _displayViewID;
 	bool _useVerticalSync;
 	bool _viewNeedsFlush;
 	bool _allowViewUpdates;
@@ -340,19 +395,19 @@ public:
 	ClientDisplayViewInterface();
 	virtual ~ClientDisplayViewInterface();
 	
-	int64_t GetDisplayViewID();
-	virtual void SetDisplayViewID(int64_t displayViewID);
+	virtual int32_t GetDisplayViewID();
+	virtual void SetDisplayViewID(int32_t displayViewID);
 	
 	virtual bool GetViewNeedsFlush();
 	virtual void SetViewNeedsFlush();
 	
-	bool GetUseVerticalSync() const;
+	virtual bool GetUseVerticalSync() const;
 	virtual void SetUseVerticalSync(const bool useVerticalSync);
 	
 	// Client view interface
-	bool GetAllowViewUpdates() const;
+	virtual bool GetAllowViewUpdates() const;
 	virtual void SetAllowViewUpdates(bool allowUpdates);
-	bool GetAllowViewFlushes() const;
+	virtual bool GetAllowViewFlushes() const;
 	virtual void SetAllowViewFlushes(bool allowFlushes);
 	
 	virtual void FlushView(void *userData);
@@ -360,10 +415,14 @@ public:
 	virtual void FlushAndFinalizeImmediate();
 	
 	// Touch screen input handling
-	void GetNDSPoint(const ClientDisplayPresenterProperties &props,
-					 const double logicalClientWidth, const double logicalClientHeight,
-					 const int inputID, const bool isInitialTouchPress,
+	static void GetNDSPoint(const ClientDisplayPresenterProperties &props,
 					 const double clientX, const double clientY,
+					 const bool isInitialTouchPress,
+					 uint8_t &outX, uint8_t &outY, bool &outTouchPressInMajorDisplay);
+	
+	void GetNDSPoint(const ClientDisplayPresenterProperties &props,
+					 const double clientX, const double clientY,
+					 const int inputID, const bool isInitialTouchPress,
 					 uint8_t &outX, uint8_t &outY) const;
 	
 	// Utility methods
@@ -397,7 +456,7 @@ public:
 	
 	void SetHUDPositionVertices(float viewportWidth, float viewportHeight, float *vtxPositionBufferPtr);
 	void SetHUDTouchLinePositionVertices(float *vtxBufferPtr);
-	void SetHUDColorVertices(uint32_t *vtxColorBufferPtr);
+	void SetHUDColorVertices(Color4u8 *vtxColorBufferPtr);
 	void SetHUDTextureCoordinates(float *texCoordBufferPtr);
 	void SetScreenVertices(float *vtxBufferPtr);
 	void SetScreenTextureCoordinates(float w0, float h0, float w1, float h1, float *texCoordBufferPtr);

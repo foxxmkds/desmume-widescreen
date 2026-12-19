@@ -15,6 +15,7 @@
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>
 #include <stdio.h>
 #include <zlib.h>
 #include "types.h"
@@ -23,7 +24,7 @@
 #include "formats/rbmp.h"
 #include "GPU.h"
 
-static u8* Convert15To24(const u16* src, int width, int height)
+u8* Convert15To24(const u16* src, int width, int height)
 {
 	u8 *tmp_buffer;
 	u8 *tmp_inc;

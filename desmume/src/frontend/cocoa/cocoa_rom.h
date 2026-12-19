@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2011-2013 DeSmuME team
+	Copyright (C) 2011-2022 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -17,7 +17,6 @@
 */
 
 #import <Cocoa/Cocoa.h>
-#include <libkern/OSAtomic.h>
 
 
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
@@ -30,6 +29,7 @@
 	NSMutableDictionary *bindings;
 	NSURL *fileURL;
 	NSInteger saveType;
+	NSInteger saveTypeAdvanscene;
 	
 	NSMutableDictionary *xmlCurrentRom;
 	NSMutableArray *xmlElementStack;
@@ -42,6 +42,7 @@
 @property (assign) BOOL willStreamLoadData;
 @property (readonly) BOOL isDataLoaded;
 @property (assign) NSInteger saveType;
+@property (assign) NSInteger saveTypeAdvanscene;
 
 - (id) initWithURL:(NSURL *)theURL;
 - (id) initWithURL:(NSURL *)theURL saveType:(NSInteger)saveTypeID;
@@ -60,7 +61,6 @@
 - (NSImage *) icon;
 - (void) handleAdvansceneDatabaseInfo;
 
-+ (void) changeRomSaveType:(NSInteger)saveTypeID;
 + (NSInteger) saveTypeByString:(NSString *)saveTypeString;
 + (NSMutableDictionary *) romNotLoadedBindings;
 + (NSString *) byteSizeStringWithLargerUnit:(NSUInteger)byteSize;

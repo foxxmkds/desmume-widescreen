@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2018 DeSmuME team
+Copyright (C) 2018-2025 DeSmuME team
 
 This file is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -15,21 +15,27 @@ You should have received a copy of the GNU General Public License
 along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// Modified 2026-12-19 for WiDeScreen scaling and Lua AVI capture.
 #include "display.h"
 
-#include <MMSystem.h>
-#include <WindowsX.h>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include <mmsystem.h>
+#include <windowsx.h>
 
 #include "main.h"
+#include "aviout.h"
 #include "windriver.h"
 #include "winutil.h"
 
-#include <cmath>
 
 DDRAW ddraw;
 GLDISPLAY gldisplay;
 u32 displayMethod;
 
+Win32GPUEventHandler* WinGPUEvent = NULL;
 VideoInfo video;
 
 int gpu_bpp = 18;
@@ -69,26 +75,11 @@ bool PadToInteger = false;
 float screenSizeRatio = 1.0f;
 bool vCenterResizedScr = true;
 
-//triple buffering logic
-struct DisplayBuffer
-{
-	DisplayBuffer()
-		: buffer(NULL)
-		, size(0)
-	{
-	}
-	u32* buffer;
-	size_t size; //[256*192*4];
-} displayBuffers[3];
-
-volatile int currDisplayBuffer = -1;
-volatile int newestDisplayBuffer = -2;
-slock_t *display_mutex = NULL;
 sthread_t *display_thread = NULL;
+volatile bool displayNeedsBufferUpdates = true;
 volatile bool display_die = false;
 HANDLE display_wakeup_event = INVALID_HANDLE_VALUE;
 HANDLE display_done_event = INVALID_HANDLE_VALUE;
-DWORD display_done_timeout = 500;
 
 int displayPostponeType = 0;
 DWORD displayPostponeUntil = ~0;
@@ -199,11 +190,10 @@ RECT CalculateDisplayLayoutWrapper(RECT rcClient, int targetWidth, int targetHei
 	return rc;
 }
 
-template<typename T> static void doRotate(void* dst)
+template<typename T> static void doRotate(u32 *__restrict src, u8 *__restrict dst)
 {
-	u8* buffer = (u8*)dst;
+	u8 *__restrict buffer = dst;
 	int size = video.size();
-	u32* src = (u32*)video.finalBuffer();
 	int width = video.width;
 	int height = video.height;
 	int pitch = ddraw.surfDescBack.lPitch;
@@ -359,37 +349,21 @@ static void OGL_DrawTexture(RECT* srcRects, RECT* dstRects)
 	}
 	glEnd();
 }
-static void OGL_DoDisplay()
+static void OGL_DoDisplay(NDSColorFormat colorFormat, int videoWidth, int videoHeight, bool useSecondaryVideoBuffer, u8 bufferIndex, void* srcFramebuffer, u32* srcHUD)
 {
 	if (!gldisplay.begin(MainWindow->getHWnd())) return;
-
-	//the ds screen fills the texture entirely, so we dont have garbage at edge to worry about,
-	//but we need to make sure this is clamped for when filtering is selected
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-	if (gldisplay.filter)
-	{
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	}
-	else
-	{
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	}
 
 	RECT rc;
 	HWND hwnd = MainWindow->getHWnd();
 	GetClientRect(hwnd, &rc);
-	int width = rc.right - rc.left;
-	int height = rc.bottom - rc.top;
+	int windowWidth  = rc.right  - rc.left;
+	int windowHeight = rc.bottom - rc.top;
 
-	glViewport(0, 0, width, height);
+	glViewport(0, 0, windowWidth, windowHeight);
 
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();
-	glOrtho(0.0f, (float)width, (float)height, 0.0f, -100.0f, 100.0f);
+	glOrtho(0.0f, (float)windowWidth, (float)windowHeight, 0.0f, -100.0f, 100.0f);
 
 	glMatrixMode(GL_MODELVIEW);
 	glLoadIdentity();
@@ -405,8 +379,8 @@ static void OGL_DoDisplay()
 		ScreenToClient(hwnd, (LPPOINT)&dr[i].left);
 		ScreenToClient(hwnd, (LPPOINT)&dr[i].right);
 	}
-	dr[2].bottom = height - dr[2].bottom;
-	dr[2].top = height - dr[2].top;
+	dr[2].bottom = windowHeight - dr[2].bottom;
+	dr[2].top    = windowHeight - dr[2].top;
 
 	RECT srcRects[2];
 	const bool isMainGPUFirst = (GPU->GetDisplayInfo().engineID[NDSDisplayID_Main] == GPUEngineID_Main);
@@ -442,25 +416,46 @@ static void OGL_DoDisplay()
 	//	);
 
 	glEnable(GL_TEXTURE_2D);
+	gldisplay.applyOutputFilterOGL();
+
+	if (!useSecondaryVideoBuffer)
+	{
+		WinGPUEvent->VideoFetchLock();
+	}
+
+	glBindTexture(GL_TEXTURE_2D, gldisplay.getTexVideoID(bufferIndex));
+	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)videoWidth, (GLsizei)videoHeight, (useSecondaryVideoBuffer) ? GL_BGRA : GL_RGBA, (colorFormat == NDSColorFormat_BGR555_Rev) ? GL_UNSIGNED_SHORT_1_5_5_5_REV : GL_UNSIGNED_INT_8_8_8_8_REV, srcFramebuffer);
+
+	if (!useSecondaryVideoBuffer)
+	{
+		WinGPUEvent->VideoFetchUnlock();
+	}
+
 	// draw DS display
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, video.width, video.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, video.finalBuffer());
 	OGL_DrawTexture(srcRects, dr);
 
 	// draw HUD
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glEnable(GL_BLEND);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2, 0, GL_BGRA, GL_UNSIGNED_BYTE, aggDraw.hud->buf().buf());
-	OGL_DrawTexture(srcRects, dr);
-	glDisable(GL_BLEND);
+	if (srcHUD != NULL)
+	{
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glEnable(GL_BLEND);
+
+		glBindTexture(GL_TEXTURE_2D, gldisplay.getTexHudID(bufferIndex));
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, AGG_HUD_WIDTH, AGG_HUD_HEIGHT * 2, GL_BGRA, GL_UNSIGNED_BYTE, srcHUD);
+
+		OGL_DrawTexture(srcRects, dr);
+		glDisable(GL_BLEND);
+	}
 
 	gldisplay.showPage();
 
 	gldisplay.end();
 }
-static void DD_DoDisplay()
+
+static void DD_DoDisplay(u32* srcFramebuffer, int videoWidth, int videoHeight)
 {
-	if (ddraw.surfDescBack.dwWidth != video.rotatedwidth() || ddraw.surfDescBack.dwHeight != video.rotatedheight())
-		ddraw.createBackSurface(video.rotatedwidth(), video.rotatedheight());
+	if ( (ddraw.surfDescBack.dwWidth != videoWidth) || (ddraw.surfDescBack.dwHeight != videoHeight) )
+		ddraw.createBackSurface(videoWidth, videoHeight);
 
 	if (!ddraw.lock()) return;
 	char* buffer = (char*)ddraw.surfDescBack.lpSurface;
@@ -468,16 +463,16 @@ static void DD_DoDisplay()
 	switch (ddraw.surfDescBack.ddpfPixelFormat.dwRGBBitCount)
 	{
 	case 32:
-		doRotate<u32>(ddraw.surfDescBack.lpSurface);
+		doRotate<u32>(srcFramebuffer, (u8*)ddraw.surfDescBack.lpSurface);
 		break;
 	case 24:
-		doRotate<pix24>(ddraw.surfDescBack.lpSurface);
+		doRotate<pix24>(srcFramebuffer, (u8*)ddraw.surfDescBack.lpSurface);
 		break;
 	case 16:
 		if (ddraw.surfDescBack.ddpfPixelFormat.dwGBitMask != 0x3E0)
-			doRotate<pix16>(ddraw.surfDescBack.lpSurface);
+			doRotate<pix16>(srcFramebuffer, (u8*)ddraw.surfDescBack.lpSurface);
 		else
-			doRotate<pix15>(ddraw.surfDescBack.lpSurface);
+			doRotate<pix15>(srcFramebuffer, (u8*)ddraw.surfDescBack.lpSurface);
 		break;
 	case 0:
 		break;
@@ -579,48 +574,19 @@ static void DD_DoDisplay()
 	}
 }
 
-void displayProc()
-{
-	slock_lock(display_mutex);
-
-	//find a buffer to display
-	int todo = newestDisplayBuffer;
-	bool alreadyDisplayed = (todo == currDisplayBuffer);
-
-	slock_unlock(display_mutex);
-
-	//something new to display:
-	if (!alreadyDisplayed) {
-		//start displaying a new buffer
-		currDisplayBuffer = todo;
-		video.srcBuffer = (u8*)displayBuffers[currDisplayBuffer].buffer;
-		video.srcBufferSize = displayBuffers[currDisplayBuffer].size;
-	}
-	DoDisplay();
-}
 void displayThread(void *arg)
 {
 	do
 	{
-		if ((MainWindow == NULL) || IsMinimized(MainWindow->getHWnd()))
-		{
-			WaitForSingleObject(display_wakeup_event, INFINITE);
-		}
-		else if ((emu_paused || !execute || !romloaded) && (!HudEditorMode && !CommonSettings.hud.ShowInputDisplay && !CommonSettings.hud.ShowGraphicalInputDisplay))
-		{
-			WaitForSingleObject(display_wakeup_event, 250);
-		}
-		else
-		{
-			WaitForSingleObject(display_wakeup_event, 10);
-		}
+		DWORD waitTime = ( (emu_paused || !execute || !romloaded) && HudNeedsDrawStateSlots() ) ? 16 : INFINITE;
+		WaitForSingleObject(display_wakeup_event, waitTime);
 
 		if (display_die)
 		{
 			break;
 		}
 
-		displayProc();
+		DoDisplay();
 		SetEvent(display_done_event);
 	} while (!display_die);
 }
@@ -634,111 +600,182 @@ static void DoDisplay_DrawHud()
 
 void Display()
 {
-	const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
-
 	if (CommonSettings.single_core())
 	{
-		video.srcBuffer = (u8*)dispInfo.masterCustomBuffer;
-		video.srcBufferSize = dispInfo.customWidth * dispInfo.customHeight * dispInfo.pixelBytes * 2;
 		DoDisplay();
 	}
 	else
 	{
 		if (display_thread == NULL)
 		{
-			display_mutex = slock_new();
 			display_thread = sthread_create(&displayThread, nullptr);
 		}
 
-		slock_lock(display_mutex);
-
-		if (int diff = (currDisplayBuffer + 1) % 3 - newestDisplayBuffer)
-			newestDisplayBuffer += diff;
-		else newestDisplayBuffer = (currDisplayBuffer + 2) % 3;
-
-		DisplayBuffer& db = displayBuffers[newestDisplayBuffer];
-		size_t targetSize = dispInfo.customWidth * dispInfo.customHeight * dispInfo.pixelBytes * 2;
-		if (db.size != targetSize)
-		{
-			free_aligned(db.buffer);
-			db.buffer = (u32*)malloc_alignedPage(targetSize);
-			db.size = targetSize;
-		}
-		memcpy(db.buffer, dispInfo.masterCustomBuffer, targetSize);
-
-		slock_unlock(display_mutex);
-
+		WaitForSingleObject(display_done_event, WIN32_MAX_FRAME_WAIT_TIME);
 		SetEvent(display_wakeup_event);
 	}
 }
 
-//does a single display work unit. only to be used from the display thread
-void DoDisplay()
+// The AVI converter can still be reading the last frame when the next
+// one arrives. Alternate two owned buffers, leaving the GPU pages intact.
+static void CaptureLuaFrame(const NDSDisplayInfo& dispInfo)
 {
-	Lock lock(win_backbuffer_sync);
+	static std::vector<u8> frames[2];
+	static unsigned next = 0;
+	const size_t width = dispInfo.customWidth;
+	const size_t height = dispInfo.customHeight * 2;
+	const size_t bytes = width * height * sizeof(u32);
+	std::vector<u8>& frame = frames[next];
+	next ^= 1;
+	frame.resize(bytes + CACHE_ALIGN_SIZE);
+	void* data = frame.data();
+	size_t space = frame.size();
+	u32* pixels = (u32*)std::align(CACHE_ALIGN_SIZE, bytes, data, space);
 
-	if (displayPostponeType && !displayNoPostponeNext && (displayPostponeType < 0 || timeGetTime() < displayPostponeUntil))
+	if (dispInfo.colorFormat == NDSColorFormat_BGR555_Rev)
+		ColorspaceConvertBuffer555xTo8888Opaque<false, false, BESwapNone>((const u16*)dispInfo.masterCustomBuffer, pixels, width * height);
+	else
+		ColorspaceConvertBuffer888xTo8888Opaque<false, false>((const u32*)dispInfo.masterCustomBuffer, pixels, width * height);
+
+	T_AGG_RGBA target((u8*)pixels, width, height, width * sizeof(u32));
+	target.transformImage(aggDraw.hud->image<T_AGG_PF_BGRA>(), 0, 0, width, height);
+	NDSDisplayInfo aviInfo = dispInfo;
+	aviInfo.colorFormat = NDSColorFormat_BGR888_Rev;
+	DRV_AviVideoUpdate(pixels, aviInfo);
+}
+
+static void DoDisplayFrame(bool captureLua)
+{
+	// A display refresh can still be in flight when recording starts.
+	static std::recursive_mutex displayLock;
+	std::lock_guard<std::recursive_mutex> lock(displayLock);
+	const NDSDisplayInfo& dispInfo = GPU->GetDisplayInfo();
+	video.srcBuffer = (u8*)dispInfo.masterCustomBuffer;
+	video.srcBufferSize = dispInfo.customWidth * dispInfo.customHeight * dispInfo.pixelBytes * 2;
+
+	const bool isRunningDirectDraw = (displayMethod == DISPMETHOD_DDRAW_HW) || (displayMethod == DISPMETHOD_DDRAW_SW);
+	const bool needsVideoFiltering = (video.currentfilter != video.NONE);
+	const bool needsBacklightApply = (dispInfo.backlightIntensity[NDSDisplayID_Main] < 1.0f) || (dispInfo.backlightIntensity[NDSDisplayID_Touch] < 1.0f);
+
+	const bool needsHUDDrawing = (
+		CommonSettings.hud.ShowInputDisplay ||
+		CommonSettings.hud.ShowGraphicalInputDisplay ||
+		CommonSettings.hud.FpsDisplay ||
+		CommonSettings.hud.FrameCounterDisplay ||
+		CommonSettings.hud.ShowLagFrameCounter ||
+		CommonSettings.hud.ShowMicrophone ||
+		CommonSettings.hud.ShowRTC ||
+		HudEditorMode ||
+		HudNeedsDrawStateSlots() ||
+		AnyLuaActive()
+	);
+
+	bool useSecondaryVideoBuffer = false;
+
+	if (!captureLua && displayPostponeType && !displayNoPostponeNext && (displayPostponeType < 0 || timeGetTime() < displayPostponeUntil))
 		return;
 	displayNoPostponeNext = false;
 
-	// Lua draws to the HUD buffer, so clear it here instead of right before redrawing the HUD.
-	aggDraw.hud->clear();
-	if (AnyLuaActive())
+	if (displayNeedsBufferUpdates)
 	{
-		if (sthread_isself(display_thread))
+		video.ResizeBuffers();
+
+		if (!isRunningDirectDraw)
 		{
-			InvokeOnMainThread((void(*)(DWORD))
+			if ( gldisplay.begin(MainWindow->getHWnd()) )
+			{
+				gldisplay.initVideoTexture(dispInfo.colorFormat, video.width, video.height);
+				gldisplay.end();
+			}
+		}
+
+		displayNeedsBufferUpdates = false;
+	}
+
+	if (isRunningDirectDraw || needsVideoFiltering || needsBacklightApply)
+	{
+		//we have to do a copy here because we're about to draw the OSD onto it. bummer.
+		WinGPUEvent->VideoFetchLock();
+
+		if (dispInfo.colorFormat == NDSColorFormat_BGR555_Rev)
+			ColorspaceConvertBuffer555xTo8888Opaque<true, false, BESwapNone>((u16*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u16));
+		else
+			ColorspaceConvertBuffer888xTo8888Opaque<true, false>((u32*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u32));
+
+		WinGPUEvent->VideoFetchUnlock();
+
+		//some games use the backlight for fading effects
+		const size_t pixCount = video.prefilterWidth * video.prefilterHeight / 2;
+		ColorspaceApplyIntensityToBuffer32<false, false>(video.buffer, pixCount, dispInfo.backlightIntensity[NDSDisplayID_Main]);
+		ColorspaceApplyIntensityToBuffer32<false, false>(video.buffer + pixCount, pixCount, dispInfo.backlightIntensity[NDSDisplayID_Touch]);
+
+		useSecondaryVideoBuffer = true;
+	}
+
+	aggDraw.hud->clear();
+
+	if (needsHUDDrawing)
+	{
+		if (AnyLuaActive())
+		{
+			if (sthread_isself(display_thread))
+			{
+				InvokeOnMainThread((void(*)(DWORD))
 				CallRegisteredLuaFunctions, LUACALL_AFTEREMULATIONGUI);
+			}
+			else
+			{
+				CallRegisteredLuaFunctions(LUACALL_AFTEREMULATIONGUI);
+			}
+		}
+
+		// Capture Lua before the emulator's own OSD is mixed in.
+		if (captureLua)
+			CaptureLuaFrame(dispInfo);
+
+		// draw hud
+		DoDisplay_DrawHud();
+
+		// DirectDraw doesn't support alpha blending, so we must scale and overlay the HUD ourselves.
+		if (isRunningDirectDraw)
+		{
+			T_AGG_RGBA target((u8*)video.buffer, video.prefilterWidth, video.prefilterHeight, video.prefilterWidth * sizeof(u32));
+			target.transformImage(aggDraw.hud->image<T_AGG_PF_RGBA>(), 0, 0, video.prefilterWidth, video.prefilterHeight);
+		}
+	}
+
+	//apply user's filter
+	if (needsVideoFiltering)
+	{
+		video.filter();
+	}
+
+	if (isRunningDirectDraw)
+	{
+		gldisplay.kill();
+
+		u32* srcFramebuffer = (needsVideoFiltering) ? (u32*)video.filteredbuffer : (u32*)video.buffer;
+		DD_DoDisplay(srcFramebuffer, video.rotatedwidth(), video.rotatedheight());
+	}
+	else
+	{
+		u32* srcHUD = (needsHUDDrawing) ? (u32*)aggDraw.hud->buf().buf() : NULL;
+
+		if (useSecondaryVideoBuffer)
+		{
+			void* srcFramebuffer = (needsVideoFiltering) ? video.filteredbuffer : video.buffer;
+			OGL_DoDisplay(NDSColorFormat_BGR888_Rev, video.width, video.height, true, dispInfo.bufferIndex, srcFramebuffer, srcHUD);
 		}
 		else
 		{
-			CallRegisteredLuaFunctions(LUACALL_AFTEREMULATIONGUI);
+			OGL_DoDisplay(dispInfo.colorFormat, dispInfo.customWidth, dispInfo.customHeight * 2, false, dispInfo.bufferIndex, dispInfo.masterCustomBuffer, srcHUD);
 		}
 	}
-	if (displayMethod == DISPMETHOD_DDRAW_HW || displayMethod == DISPMETHOD_DDRAW_SW)
-	{
-		if (displayBufferToAvi != video.srcBuffer) {
-			// DirectDraw doesn't support alpha blending, so we must scale and overlay the HUD ourselves.
-			T_AGG_RGBA target((u8*)video.srcBuffer, video.prefilterWidth, video.prefilterHeight, video.prefilterWidth * 4);
-			target.transformImage(aggDraw.hud->image<T_AGG_PF_BGRA>(), 0, 0, video.prefilterWidth, video.prefilterHeight);
-		}
-	}
+}
 
-	//we have to do a copy here because we're about to draw the OSD onto it. bummer.
-	if (gpu_bpp == 15)
-		ColorspaceConvertBuffer555To8888Opaque<true, false>((u16 *)video.srcBuffer, video.buffer, video.srcBufferSize / 2);
-	else
-		ColorspaceConvertBuffer888XTo8888Opaque<true, false>((u32*)video.srcBuffer, video.buffer, video.srcBufferSize / 4);
-
-	// draw hud
-	DoDisplay_DrawHud();
-	if (displayMethod == DISPMETHOD_DDRAW_HW || displayMethod == DISPMETHOD_DDRAW_SW)
-	{
-		// DirectDraw doesn't support alpha blending, so we must scale and overlay the HUD ourselves.
-		T_AGG_RGBA target((u8*)video.buffer, video.prefilterWidth, video.prefilterHeight, video.prefilterWidth * 4);
-		target.transformImage(aggDraw.hud->image<T_AGG_PF_RGBA>(), 0, 0, video.prefilterWidth, video.prefilterHeight);
-	}
-
-	//some games use the backlight for fading effects
-	const size_t pixCount = video.prefilterWidth * video.prefilterHeight / 2;
-	const NDSDisplayInfo &displayInfo = GPU->GetDisplayInfo();
-	ColorspaceApplyIntensityToBuffer32<false, false>(video.buffer, pixCount, displayInfo.backlightIntensity[NDSDisplayID_Main]);
-	ColorspaceApplyIntensityToBuffer32<false, false>(video.buffer + pixCount, pixCount, displayInfo.backlightIntensity[NDSDisplayID_Touch]);
-
-	//apply user's filter
-	video.filter();
-
-	displayBufferToAvi = video.srcBuffer;
-
-	if (displayMethod == DISPMETHOD_DDRAW_HW || displayMethod == DISPMETHOD_DDRAW_SW)
-	{
-		gldisplay.kill();
-		DD_DoDisplay();
-	}
-	else
-	{
-		OGL_DoDisplay();
-	}
+void DoDisplay()
+{
+	DoDisplayFrame(false);
 }
 
 void KillDisplay()
@@ -749,12 +786,83 @@ void KillDisplay()
 		sthread_join(display_thread);
 }
 
+void SetDisplayNeedsBufferUpdates()
+{
+	displayNeedsBufferUpdates = true;
+}
+
+void UpdateScreenRects()
+{
+	if (video.layout == 1)
+	{
+		// Main screen
+		MainScreenSrcRect.left = 0;
+		MainScreenSrcRect.top = 0;
+		MainScreenSrcRect.right = video.width;
+		MainScreenSrcRect.bottom = video.height / 2;
+
+		// Sub screen
+		SubScreenSrcRect.left = 0;
+		SubScreenSrcRect.top = video.height / 2;
+		SubScreenSrcRect.right = video.width;
+		SubScreenSrcRect.bottom = video.height;
+	}
+	else if (video.layout == 2)
+	{
+		// Main screen
+		MainScreenSrcRect.left = 0;
+		MainScreenSrcRect.top = 0;
+		MainScreenSrcRect.right = video.width;
+		MainScreenSrcRect.bottom = video.height / 2;
+
+		// Sub screen
+		SubScreenSrcRect.left = 0;
+		SubScreenSrcRect.top = video.height / 2;
+		SubScreenSrcRect.right = video.width;
+		SubScreenSrcRect.bottom = video.height;
+	}
+	else
+	{
+		if ((video.rotation == 90) || (video.rotation == 270))
+		{
+			// Main screen
+			MainScreenSrcRect.left = 0;
+			MainScreenSrcRect.top = 0;
+			MainScreenSrcRect.right = video.height / 2;
+			MainScreenSrcRect.bottom = video.width;
+
+			// Sub screen
+			SubScreenSrcRect.left = video.height / 2;
+			SubScreenSrcRect.top = 0;
+			SubScreenSrcRect.right = video.height;
+			SubScreenSrcRect.bottom = video.width;
+		}
+		else
+		{
+			// Main screen
+			MainScreenSrcRect.left = 0;
+			MainScreenSrcRect.top = 0;
+			MainScreenSrcRect.right = video.width;
+			MainScreenSrcRect.bottom = video.height / 2;
+
+			// Sub screen
+			SubScreenSrcRect.left = 0;
+			SubScreenSrcRect.top = video.height / 2;
+			SubScreenSrcRect.right = video.width;
+			SubScreenSrcRect.bottom = video.height;
+		}
+	}
+}
+
 void UpdateWndRects(HWND hwnd, RECT* newClientRect)
 {
 	POINT ptClient;
 	RECT rc;
 
-	GapRect = {0,0,0,0};
+	GapRect.left = 0;
+	GapRect.top = 0;
+	GapRect.right = 0;
+	GapRect.bottom = 0;
 
 	bool maximized = IsZoomed(hwnd) != FALSE;
 
@@ -784,9 +892,9 @@ void UpdateWndRects(HWND hwnd, RECT* newClientRect)
 		wndWidth = (rc.bottom - rc.top) - tbheight;
 		wndHeight = (rc.right - rc.left);
 
-		ratio = ((float)wndHeight / (float)512);
-		oneScreenHeight = (int)std::round(((float)GPU_FRAMEBUFFER_NATIVE_WIDTH * ratio));
-		int oneScreenWidth = (int)std::round(((float)GPU_FRAMEBUFFER_NATIVE_HEIGHT * ratio));
+		ratio = (float)wndHeight / (AGG_HUD_WIDTH * 2);
+		oneScreenHeight    = (int)( (AGG_HUD_WIDTH  * ratio) + 0.5f );
+		int oneScreenWidth = (int)( (AGG_HUD_HEIGHT * ratio) + 0.5f );
 		int vResizedScrOffset = 0;
 
 		// Main screen
@@ -996,7 +1104,7 @@ void SetLayerMasks(int mainEngineMask, int subEngineMask)
 		const int mask = core == 0 ? mainEngineMask : subEngineMask;
 		for (size_t layer = 0; layer < numLayers; layer++)
 		{
-			const bool newLayerState = (mask >> layer) & 0x01 != 0;
+			const bool newLayerState = ((mask >> layer) & 0x01) != 0;
 			if (newLayerState != CommonSettings.dispLayers[core][layer])
 			{
 				gpu->SetLayerEnableState(layer, newLayerState);
@@ -1004,4 +1112,191 @@ void SetLayerMasks(int mainEngineMask, int subEngineMask)
 			}
 		}
 	}
+}
+
+Win32GPUEventHandler::Win32GPUEventHandler()
+{
+	_colorFormatPending = NDSColorFormat_BGR666_Rev;
+	_widthPending       = AGG_HUD_WIDTH;
+	_heightPending      = AGG_HUD_HEIGHT;
+	_pageCountPending   = WIN32_FRAMEBUFFER_COUNT;
+	_scaleFactorIntegerPending = 1;
+
+	_didColorFormatChange = true;
+	_didWidthChange       = true;
+	_didHeightChange      = true;
+	_didPageCountChange   = true;
+
+	_inProcessBufferIndex = 0;
+	_latestAvailableBufferIndex = 0;
+	_currentLockedPageIndex = 0;
+
+	_mutexApplyGPUSettings = slock_new();
+	_mutexVideoFetch = slock_new();
+
+	for (size_t i = 0; i < WIN32_FRAMEBUFFER_COUNT; i++)
+	{
+		_mutexFramebufferPage[i] = slock_new();
+	}
+}
+
+Win32GPUEventHandler::~Win32GPUEventHandler()
+{
+	slock_free(this->_mutexApplyGPUSettings);
+	slock_free(this->_mutexVideoFetch);
+
+	for (size_t i = 0; i < WIN32_FRAMEBUFFER_COUNT; i++)
+	{
+		slock_free(this->_mutexFramebufferPage[i]);
+	}
+}
+
+void Win32GPUEventHandler::SetFramebufferDimensions(size_t w, size_t h)
+{
+	if (w < AGG_HUD_WIDTH)
+	{
+		w = AGG_HUD_WIDTH;
+	}
+
+	if (h < AGG_HUD_HEIGHT)
+	{
+		h = AGG_HUD_HEIGHT;
+	}
+
+	slock_lock(this->_mutexApplyGPUSettings);
+
+	const NDSDisplayInfo& dispInfo = GPU->GetDisplayInfo();
+	this->_didWidthChange  = (w != dispInfo.customWidth);
+	this->_didHeightChange = (h != dispInfo.customHeight);
+	this->_widthPending    = w;
+	this->_heightPending   = h;
+	this->_scaleFactorIntegerPending = ((w / AGG_HUD_WIDTH) + (h / AGG_HUD_HEIGHT)) / 2;
+
+	slock_unlock(this->_mutexApplyGPUSettings);
+}
+
+void Win32GPUEventHandler::GetFramebufferDimensions(size_t& outWidth, size_t& outHeight)
+{
+	outWidth  = this->_widthPending;
+	outHeight = this->_heightPending;
+}
+
+void Win32GPUEventHandler::SetFramebufferDimensionsByScaleFactorInteger(size_t scaleFactor)
+{
+	const size_t w = AGG_HUD_WIDTH  * scaleFactor;
+	const size_t h = AGG_HUD_HEIGHT * scaleFactor;
+	this->SetFramebufferDimensions(w, h);
+}
+
+size_t Win32GPUEventHandler::GetFramebufferDimensionsByScaleFactorInteger()
+{
+	return this->_scaleFactorIntegerPending;
+}
+
+void Win32GPUEventHandler::SetColorFormat(NDSColorFormat colorFormat)
+{
+	slock_lock(this->_mutexApplyGPUSettings);
+	const NDSDisplayInfo& dispInfo = GPU->GetDisplayInfo();
+	this->_didColorFormatChange = (colorFormat != dispInfo.colorFormat);
+	this->_colorFormatPending = colorFormat;
+	slock_unlock(this->_mutexApplyGPUSettings);
+}
+
+NDSColorFormat Win32GPUEventHandler::GetColorFormat()
+{
+	return this->_colorFormatPending;
+}
+
+void Win32GPUEventHandler::VideoFetchLock()
+{
+	slock_lock(this->_mutexFramebufferPage[this->_latestAvailableBufferIndex]);
+	this->_currentLockedPageIndex = this->_latestAvailableBufferIndex;
+}
+
+void Win32GPUEventHandler::VideoFetchUnlock()
+{
+	slock_unlock(this->_mutexFramebufferPage[this->_currentLockedPageIndex]);
+}
+
+void Win32GPUEventHandler::DidFrameBegin(const size_t line, const bool isFrameSkipRequested, const size_t pageCount, u8& selectedBufferIndexInOut)
+{
+	this->GPUEventHandlerDefault::DidFrameBegin(line, isFrameSkipRequested, pageCount, selectedBufferIndexInOut);
+
+	if (!isFrameSkipRequested)
+	{
+		slock_lock(this->_mutexFramebufferPage[selectedBufferIndexInOut]);
+		this->_inProcessBufferIndex = selectedBufferIndexInOut;
+	}
+}
+
+void Win32GPUEventHandler::DidFrameEnd(bool isFrameSkipped, const NDSDisplayInfo& latestDisplayInfo)
+{
+	if (isFrameSkipped)
+	{
+		return;
+	}
+
+	this->_latestAvailableBufferIndex = latestDisplayInfo.bufferIndex;
+	const bool captureLua = AVI_IsRecording() && AnyLuaActive();
+	if (!captureLua)
+		DRV_AviVideoUpdate(latestDisplayInfo.masterCustomBuffer, latestDisplayInfo);
+	slock_unlock(this->_mutexFramebufferPage[this->_inProcessBufferIndex]);
+
+	// Submit video before the main loop queues this frame's audio and video.
+	// Use a single GUI callback for both the preview and the recording.
+	if (captureLua)
+		DoDisplayFrame(true);
+	else
+		Display();
+}
+
+void Win32GPUEventHandler::DidApplyGPUSettingsBegin()
+{
+	slock_lock(this->_mutexApplyGPUSettings);
+
+	if (this->_didWidthChange || this->_didHeightChange || this->_didColorFormatChange || this->_didPageCountChange)
+	{
+		WaitForSingleObject(display_done_event, WIN32_MAX_FRAME_WAIT_TIME);
+
+		if (this->_didWidthChange || this->_didHeightChange)
+		{
+			for (size_t i = 0; i < WIN32_FRAMEBUFFER_COUNT; i++)
+			{
+				slock_lock(this->_mutexFramebufferPage[i]);
+			}
+		}
+
+		GPU->SetCustomFramebufferSize(this->_widthPending, this->_heightPending);
+		GPU->SetColorFormat(this->_colorFormatPending);
+		GPU->SetFramebufferPageCount(this->_pageCountPending);
+	}
+}
+
+void Win32GPUEventHandler::DidApplyGPUSettingsEnd()
+{
+	if (this->_didWidthChange || this->_didHeightChange || this->_didColorFormatChange || this->_didPageCountChange)
+	{
+		const NDSDisplayInfo& dispInfo = GPU->GetDisplayInfo();
+
+		if (this->_didWidthChange || this->_didHeightChange)
+		{
+			video.SetPrescale((int)this->_scaleFactorIntegerPending, 1);
+			UpdateScreenRects();
+			SetDisplayNeedsBufferUpdates();
+
+			for (size_t i = 0; i < WIN32_FRAMEBUFFER_COUNT; i++)
+			{
+				slock_unlock(this->_mutexFramebufferPage[i]);
+			}
+		}
+
+		// Update all the change flags now that settings are applied.
+		// In theory, all these flags should get cleared.
+		this->_didWidthChange       = (this->_widthPending       != dispInfo.customWidth);
+		this->_didHeightChange      = (this->_heightPending      != dispInfo.customHeight);
+		this->_didColorFormatChange = (this->_colorFormatPending != dispInfo.colorFormat);
+		this->_didPageCountChange   = (this->_pageCountPending   != dispInfo.framebufferPageCount);
+	}
+
+	slock_unlock(this->_mutexApplyGPUSettings);
 }

@@ -1,17 +1,17 @@
  /*
 	Copyright (C) 2007 Pascal Giard (evilynux)
-	Copyright (C) 2006-2019 DeSmuME team
- 
+	Copyright (C) 2006-2025 DeSmuME team
+
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
 	the Free Software Foundation, either version 2 of the License, or
 	(at your option) any later version.
- 
+
 	This file is distributed in the hope that it will be useful,
 	but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 	GNU General Public License for more details.
- 
+
 	You should have received a copy of the GNU General Public License
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
  */
@@ -32,11 +32,15 @@
 #include <X11/Xlib.h>
 #include <vector>
 
+#ifdef AGG2D_USE_VECTORFONTS
+#include <fontconfig/fontconfig.h>
+#endif
+
 #include "types.h"
+#include "main.h"
 #include "firmware.h"
 #include "NDSSystem.h"
 #include "driver.h"
-#include "GPU.h"
 #include "SPU.h"
 #include "../shared/sndsdl.h"
 #include "../shared/ctrlssdl.h"
@@ -50,11 +54,12 @@
 #include "movie.h"
 #include "dTool.h"
 #include "../shared/desmume_config.h"
+#include "../shared/gdksdl.cpp"
 #include "cheatsGTK.h"
 #include "frontend/modules/osd/agg/agg_osd.h"
 
-#include "avout_x264.h"
-#include "avout_flac.h"
+#include "../shared/avout_x264.h"
+#include "../shared/avout_flac.h"
 
 #include "commandline.h"
 
@@ -69,18 +74,20 @@
 	#include "gdbstub.h"
 #endif
 
-#define HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
+	#if defined(ENABLE_OPENGL_ES)
+		#include "OGLRender_ES3.h"
+	#else
+		#include "OGLRender_3_2.h"
+	#endif
 
-#ifdef HAVE_OPENGL
-	#include <GL/gl.h>
-	#include "OGLRender.h"
-	#include "OGLRender_3_2.h"
-#endif
-
-#if defined(HAVE_LIBOSMESA)
-	#include "osmesa_3Demu.h"
-#else
-	#include "sdl_3Demu.h"
+	#if defined(ENABLE_GLX)
+		#include "../shared/glx_3Demu.h"
+	#elif defined(ENABLE_EGL)
+		#include "../shared/egl_3Demu.h"
+	#else
+		#include "../shared/sdl_3Demu.h"
+	#endif
 #endif
 
 #include "config.h"
@@ -99,7 +106,16 @@ static int draw_count;
 extern int _scanline_filter_a, _scanline_filter_b, _scanline_filter_c, _scanline_filter_d;
 VideoFilter* video;
 
+#define GPU_SCALE_FACTOR_MIN 1.0f
+#define GPU_SCALE_FACTOR_MAX 16.0f
+
+float gpu_scale_factor = 1.0f;
+
+Gtk3GPUEventHandler *gtk3gpuEvent = NULL;
+
+
 desmume::config::Config config;
+bool in_joy_config_mode = false;
 
 #ifdef GDB_STUB
 gdbstub_handle_t arm9_gdb_stub = NULL;
@@ -118,6 +134,28 @@ enum {
     SUB_BG_3,
     SUB_OBJ
 };
+
+#ifdef HAVE_LIBAGG
+enum hud_display_enum {
+    HUD_DISPLAY_FPS,
+    HUD_DISPLAY_INPUT,
+    HUD_DISPLAY_GINPUT,
+    HUD_DISPLAY_FCOUNTER,
+    HUD_DISPLAY_LCOUNTER,
+    HUD_DISPLAY_RTC,
+    HUD_DISPLAY_MIC,
+    HUD_DISPLAY_EDITOR,
+};
+#endif
+
+#ifdef AGG2D_USE_VECTORFONTS
+#define VECTOR_FONT_BASE_SIZE 16
+
+static FcConfig* fontConfig;
+static std::string vectorFontFile;
+
+static std::string FindFontFile(const char* fontName, bool bold);
+#endif
 
 gboolean EmuLoop(gpointer data);
 
@@ -174,6 +212,7 @@ static void Modify_Interpolation(GSimpleAction *action, GVariant *parameter, gpo
 static void SetOrientation(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void ToggleLayerVisibility(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 #ifdef HAVE_LIBAGG
+static void ToggleHudDisplay(hud_display_enum hudId, gboolean active);
 static void HudFps(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void HudInput(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void HudGraphicalInput(GSimpleAction *action, GVariant *parameter, gpointer user_data);
@@ -182,6 +221,9 @@ static void HudLagCounter(GSimpleAction *action, GVariant *parameter, gpointer u
 static void HudRtc(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void HudMic(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void HudEditor(GSimpleAction *action, GVariant *parameter, gpointer user_data);
+static void HudResetLayout(GSimpleAction *action, GVariant *parameter, gpointer user_data);
+static void HudSaveLayout();
+static void HudLoadLayout();
 #endif
 #ifdef DESMUME_GTK_FIRMWARE_BROKEN
 static void SelectFirmwareFile(GSimpleAction *action, GVariant *parameter, gpointer user_data);
@@ -200,8 +242,8 @@ static const GActionEntry app_entries[] = {
     { "run",           Launch },
     { "pause",         Pause },
     { "reset",         Reset },
-    { "savestateto",   SaveStateDialog },
-    { "loadstatefrom", LoadStateDialog },
+    { "save_state_to",   SaveStateDialog },
+    { "load_state_from", LoadStateDialog },
     { "savestate",     MenuSave, "u" },
     { "loadstate",     MenuLoad, "u" },
     { "importbackup",  ImportBackupMemoryDialog },
@@ -239,6 +281,7 @@ static const GActionEntry app_entries[] = {
     { "hud_rtc",        HudRtc,                 NULL, "false" },
     { "hud_mic",        HudMic,                 NULL, "false" },
     { "hud_editor",     HudEditor,              NULL, "false" },
+    { "hud_reset_layout", HudResetLayout},
 #endif
 
     // Config
@@ -278,7 +321,9 @@ enum winsize_enum {
 	WINSIZE_2 = 4,
 	WINSIZE_2HALF = 5,
 	WINSIZE_3 = 6,
+	WINSIZE_3HALF = 7,
 	WINSIZE_4 = 8,
+	WINSIZE_4HALF = 9,
 	WINSIZE_5 = 10,
 };
 
@@ -289,6 +334,8 @@ enum orientation_enum {
     ORIENT_VERTICAL = 0,
     ORIENT_HORIZONTAL = 1,
     ORIENT_SINGLE = 2,
+    ORIENT_HYBRID_EQUAL = 3,
+    ORIENT_HYBRID_VERTICAL = 4,
     ORIENT_N
 };
 
@@ -298,9 +345,11 @@ struct screen_size_t {
 };
 
 const struct screen_size_t screen_size[ORIENT_N] = {
-    {256, 384},
-    {512, 192},
-    {256, 192}
+    {GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT*2},
+    {GPU_FRAMEBUFFER_NATIVE_WIDTH*2, GPU_FRAMEBUFFER_NATIVE_HEIGHT},
+    {GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT},
+    {GPU_FRAMEBUFFER_NATIVE_WIDTH*3, GPU_FRAMEBUFFER_NATIVE_HEIGHT*2},
+    {GPU_FRAMEBUFFER_NATIVE_WIDTH*3, GPU_FRAMEBUFFER_NATIVE_HEIGHT*2}
 };
 
 enum spumode_enum {
@@ -317,11 +366,16 @@ NULL
 };
 
 GPU3DInterface *core3DList[] = {
-  &gpu3DNull,
-  &gpu3DRasterize,
-#ifdef HAVE_OPENGL
-  &gpu3Dgl,
+	&gpu3DNull,
+	&gpu3DRasterize,
+#if defined(ENABLE_OPENGL_ES)
+	&gpu3Dgl_ES_3_0,
+#elif defined(ENABLE_OPENGL_STANDARD)
+	&gpu3Dgl,
+	&gpu3DglOld,
+	&gpu3Dgl_3_2,
 #endif
+	NULL
 };
 
 int multisampleSizes[] = {0, 2, 4, 8, 16, 32};
@@ -353,7 +407,7 @@ struct modify_key_ctx {
 };
 
 static u16 keys_latch = 0;
-u16 Keypad_Temp[NB_KEYS];
+u32 Keypad_Temp[NB_KEYS];
 
 class configured_features : public CommandLine
 {
@@ -382,7 +436,7 @@ init_configured_features( class configured_features *config	)
   config->timeout = 0;
 
   /* use the default language */
-  config->firmware_language = -1; 
+  config->firmware_language = -1;
 
   /* If specified by --lang option the lang will change to choosed one */
   config->firmware_language = config->language;
@@ -396,7 +450,7 @@ fill_configured_features( class configured_features *config,
     { "3d-render", 0, 0, G_OPTION_ARG_INT, &config->engine_3d, "Select 3D rendering engine. Available engines:\n"
         "\t\t\t\t  0 = 3d disabled\n"
         "\t\t\t\t  1 = internal rasterizer (default)\n"
-#ifdef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
         "\t\t\t\t  2 = opengl\n"
 #endif
         ,"ENGINE"},
@@ -440,12 +494,12 @@ fill_configured_features( class configured_features *config,
   // Check if the commandLine argument was actually passed
 	if (config->engine_3d != -1) {
 		if (config->engine_3d != 0 && config->engine_3d != 1
-#ifdef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
 				&& config->engine_3d != 2
 #endif
 						) {
 			g_printerr("Currently available ENGINES: 0, 1"
-#ifdef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
 							", 2"
 #endif
 					"\n");
@@ -507,13 +561,17 @@ static GtkWidget *pWindow;
 static GtkWidget *pToolBar;
 static GtkWidget *pStatusBar;
 static GtkWidget *pDrawingArea;
+static GtkWidget *pContentBox;
+static GtkMenu *pPopupMenu;
 
 struct nds_screen_t {
     guint gap_size;
     gint rotation_angle;
     orientation_enum orientation;
     cairo_matrix_t touch_matrix;
+    cairo_matrix_t touch_matrix_hybrid;
     cairo_matrix_t topscreen_matrix;
+    cairo_matrix_t topscreen_matrix_hybrid;
     gboolean swap;
 };
 
@@ -647,6 +705,11 @@ void Launch(GSimpleAction *action, GVariant *parameter, gpointer user_data)
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "exportbackup")), TRUE);
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "importbackup")), TRUE);
 
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "savestate")), TRUE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "loadstate")), TRUE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "save_state_to")), TRUE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "load_state_from")), TRUE);
+
     //pause = gtk_bin_get_child(GTK_BIN(gtk_ui_manager_get_widget(ui_manager, "/ToolBar/pause")));
     //gtk_widget_grab_focus(pause);
 }
@@ -706,6 +769,7 @@ static void LoadStateDialog(GSimpleAction *action, GVariant *parameter, gpointer
             gtk_widget_destroy(pDialog);
         } else {
             g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "run")), TRUE);
+            RedrawScreen();
         }
 
         g_free(sPath);
@@ -924,6 +988,7 @@ static void SaveStateDialog(GSimpleAction *action, GVariant *parameter, gpointer
             GTK_WINDOW(pWindow),
             GTK_FILE_CHOOSER_ACTION_SAVE,
             "_Save", "_Cancel");
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(pFileSelection), "save.ds");
     gtk_file_chooser_set_do_overwrite_confirmation (GTK_FILE_CHOOSER (pFileSelection), TRUE);
 
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(pFileSelection), pFilter_ds);
@@ -1120,7 +1185,7 @@ static void OpenNdsDialog(GSimpleAction *action, GVariant *parameter, gpointer u
             memset(&recentData, 0, sizeof(GtkRecentData));
             recentData.mime_type = g_strdup("application/x-nintendo-ds-rom");
             recentData.app_name = (gchar *) g_get_application_name ();
-            recentData.app_exec = g_strjoin (" ", g_get_prgname (), "%f", NULL);
+            recentData.app_exec = g_strdup ("desmume %f");
 
             GtkRecentManager *manager;
             manager = gtk_recent_manager_get_default ();
@@ -1180,6 +1245,33 @@ static void Reset(GSimpleAction *action, GVariant *parameter, gpointer user_data
 
 
 /////////////////////////////// DRAWING SCREEN //////////////////////////////////
+
+struct DrawParams {
+	bool valid;
+	
+	//Drawing area size
+	gint daW;
+	gint daH;
+	
+	//Image size
+	gint imgW;
+	gint imgH;
+	
+	//Buffer size
+	gint dstW;
+	gint dstH;
+	gint dstScale;
+	
+	gint gap;
+	gint gapOffset;
+	
+	gfloat ratio;
+	
+	gdouble hybridBigScreenScale;
+};
+
+static DrawParams draw_params = {false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1.0, 0.0};
+
 static void UpdateDrawingAreaAspect()
 {
     gint H, W;
@@ -1193,11 +1285,16 @@ static void UpdateDrawingAreaAspect()
     }
 
     if (nds_screen.orientation != ORIENT_SINGLE) {
-        if (nds_screen.orientation == ORIENT_VERTICAL) {
+        if ((nds_screen.orientation == ORIENT_VERTICAL) || (nds_screen.orientation == ORIENT_HYBRID_EQUAL) ||
+			(nds_screen.orientation == ORIENT_HYBRID_VERTICAL)) {
             if ((nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180)) {
-                H += nds_screen.gap_size;
+                if((nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL))
+					W = (W * 2.0/3.0) * (double)(H + nds_screen.gap_size) / (double)H + W / 3.0;
+				H += nds_screen.gap_size;
             } else {
-                W += nds_screen.gap_size;
+                if((nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL))
+					H = (H * 2.0/3.0) * (double)(W + nds_screen.gap_size) / (double)W + H / 3.0;
+				W += nds_screen.gap_size;
             }
         }
     }
@@ -1210,6 +1307,8 @@ static void UpdateDrawingAreaAspect()
 		gtk_window_set_resizable(GTK_WINDOW(pWindow), FALSE);
 		gtk_widget_set_size_request(GTK_WIDGET(pDrawingArea), W * winsize_current / 2, H * winsize_current / 2);
 	}
+	
+	draw_params.valid = false;
 }
 
 static void ToggleGap(GSimpleAction *action, GVariant *parameter, gpointer user_data)
@@ -1249,8 +1348,12 @@ static void SetWinsize(GSimpleAction *action, GVariant *parameter, gpointer user
         winsize = WINSIZE_2HALF;
     else if (strcmp(string, "3") == 0)
         winsize = WINSIZE_3;
+    else if (strcmp(string, "3.5") == 0)
+        winsize = WINSIZE_3HALF;
     else if (strcmp(string, "4") == 0)
         winsize = WINSIZE_4;
+    else if (strcmp(string, "4.5") == 0)
+        winsize = WINSIZE_4HALF;
     else if (strcmp(string, "5") == 0)
         winsize = WINSIZE_5;
     winsize_current = winsize;
@@ -1273,9 +1376,15 @@ static void SetOrientation(GSimpleAction *action, GVariant *parameter, gpointer 
 		orient = ORIENT_HORIZONTAL;
 	else if(strcmp(string, "single") == 0)
 		orient = ORIENT_SINGLE;
+	else if(strcmp(string, "hybrid_equal") == 0)
+		orient = ORIENT_HYBRID_EQUAL;
+	else if(strcmp(string, "hybrid_vertical") == 0)
+		orient = ORIENT_HYBRID_VERTICAL;
     nds_screen.orientation = orient;
 #ifdef HAVE_LIBAGG
     osd->singleScreen = nds_screen.orientation == ORIENT_SINGLE;
+	bool hybrid = (nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL);
+    osd->swapScreens = nds_screen.swap && !hybrid;
 #endif
     config.view_orient = nds_screen.orientation;
     UpdateDrawingAreaAspect();
@@ -1287,7 +1396,8 @@ static void ToggleSwapScreens(GSimpleAction *action, GVariant *parameter, gpoint
     gboolean value = !g_variant_get_boolean(variant);
     nds_screen.swap = value;
 #ifdef HAVE_LIBAGG
-    osd->swapScreens = nds_screen.swap;
+	bool hybrid = (nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL);
+    osd->swapScreens = nds_screen.swap && !hybrid;
 #endif
     config.view_swap = nds_screen.swap;
     RedrawScreen();
@@ -1299,13 +1409,8 @@ static int ConfigureDrawingArea(GtkWidget *widget, GdkEventConfigure *event, gpo
     return TRUE;
 }
 
-static inline void gpu_screen_to_rgb(u32* dst)
-{
-    ColorspaceConvertBuffer555To8888Opaque<false, false>((const uint16_t *)GPU->GetDisplayInfo().masterNativeBuffer, dst, GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2);
-}
-
 static inline void drawScreen(cairo_t* cr, u32* buf, gint w, gint h) {
-	cairo_surface_t* surf = cairo_image_surface_create_for_data((u8*)buf, CAIRO_FORMAT_RGB24, w, h, w * 4);
+	cairo_surface_t* surf = cairo_image_surface_create_for_data((u8*)buf, CAIRO_FORMAT_RGB24, w, h, w * sizeof(buf[0]));
 	cairo_set_source_surface(cr, surf, 0, 0);
 	cairo_pattern_set_filter(cairo_get_source(cr), Interpolation);
 	cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
@@ -1330,6 +1435,17 @@ static inline void drawTopScreen(cairo_t* cr, u32* buf, gint w, gint h, gint gap
 			cairo_translate(cr, w, 0);
 		}
 		break;
+	case ORIENT_HYBRID_EQUAL:
+	case ORIENT_HYBRID_VERTICAL:
+		if (!swap && (draw_params.hybridBigScreenScale > 0.0)) {
+			cairo_save(cr);
+			cairo_scale(cr, draw_params.hybridBigScreenScale, draw_params.hybridBigScreenScale);
+			cairo_get_matrix(cr, &nds_screen.topscreen_matrix_hybrid);
+			drawScreen(cr, buf, w, h);
+			cairo_restore(cr);
+		}
+		cairo_translate(cr, w * draw_params.hybridBigScreenScale, 0);
+		break;
 	}
 	// Used for HUD editor mode
 	cairo_get_matrix(cr, &nds_screen.topscreen_matrix);
@@ -1353,11 +1469,39 @@ static inline void drawBottomScreen(cairo_t* cr, u32* buf, gint w, gint h, gint 
 			cairo_translate(cr, w, 0);
 		}
 		break;
+	case ORIENT_HYBRID_EQUAL:
+	case ORIENT_HYBRID_VERTICAL:
+		if (swap && (draw_params.hybridBigScreenScale > 0.0)) {
+			cairo_save(cr);
+			if(orientation == ORIENT_HYBRID_VERTICAL)
+				cairo_translate(cr, 0, h * (2.0 - draw_params.hybridBigScreenScale) + gap);
+			cairo_scale(cr, draw_params.hybridBigScreenScale, draw_params.hybridBigScreenScale);
+			cairo_get_matrix(cr, &nds_screen.touch_matrix_hybrid);
+			drawScreen(cr, buf, w, h);
+			cairo_restore(cr);
+		}
+		cairo_translate(cr, w * draw_params.hybridBigScreenScale, h + gap);
+		break;
 	}
 	// Store the matrix for converting touchscreen coordinates
 	cairo_get_matrix(cr, &nds_screen.touch_matrix);
 	drawScreen(cr, buf, w, h);
 	cairo_restore(cr);
+}
+
+static void calc_hybrid_vertical_params(gint daW, gint daH, gint gap, gint dstScale, gint & imgW, gint & imgH)
+{
+	gdouble hyb_hratio1, hyb_hratio2, hyb_vratio1, hyb_vratio2, hyb_ratio1, hyb_ratio2;
+	hyb_hratio1 = (gdouble)daW / (gdouble)(GPU_FRAMEBUFFER_NATIVE_WIDTH * dstScale / 2);
+	hyb_vratio1 = (gdouble)daH / (gdouble)(GPU_FRAMEBUFFER_NATIVE_HEIGHT * dstScale + gap);
+	hyb_ratio1 = MIN(hyb_hratio1, hyb_vratio1);
+	gint w_rem = daW - GPU_FRAMEBUFFER_NATIVE_WIDTH * dstScale / 2.0 * hyb_ratio1;
+	hyb_hratio2 = (gdouble)w_rem / (gdouble)(GPU_FRAMEBUFFER_NATIVE_WIDTH * dstScale / 2);
+	hyb_vratio2 = (gdouble)daH / (gdouble)(GPU_FRAMEBUFFER_NATIVE_HEIGHT * dstScale / 2);
+	hyb_ratio2 = MIN(hyb_hratio2, hyb_vratio2);
+	imgW = GPU_FRAMEBUFFER_NATIVE_WIDTH * dstScale / 2 * (1.0 + hyb_ratio2 / hyb_ratio1);
+	imgH = GPU_FRAMEBUFFER_NATIVE_HEIGHT * dstScale + gap;
+	draw_params.hybridBigScreenScale = hyb_ratio2 / hyb_ratio1;
 }
 
 /* Drawing callback */
@@ -1374,51 +1518,96 @@ static gboolean ExposeDrawingArea (GtkWidget *widget, GdkEventExpose *event, gpo
 	u32* fbuf = video->GetDstBufferPtr();
 	gint dstW = video->GetDstWidth();
 	gint dstH = video->GetDstHeight();
-
-	gint dstScale = dstW * 2 / 256; // Actual scale * 2 to handle 1.5x filters
 	
-	gint gap = nds_screen.orientation == ORIENT_VERTICAL ? nds_screen.gap_size * dstScale / 2 : 0;
-	gint imgW, imgH;
-	if (nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180) {
-		imgW = screen_size[nds_screen.orientation].width * dstScale / 2;
-		imgH = screen_size[nds_screen.orientation].height * dstScale / 2 + gap;
-	} else {
-		imgH = screen_size[nds_screen.orientation].width * dstScale / 2;
-		imgW = screen_size[nds_screen.orientation].height * dstScale / 2 + gap;
+	if(draw_params.valid)
+		if(draw_params.daW != daW || draw_params.daH != daH || draw_params.dstW != dstW || draw_params.dstH != dstH)
+			draw_params.valid = false;
+	
+	if(!draw_params.valid) {
+		draw_params.daW = daW;
+		draw_params.daH = daH;
+		draw_params.dstW = dstW;
+		draw_params.dstH = dstH;
+		
+		draw_params.dstScale = dstW * 2 / GPU_FRAMEBUFFER_NATIVE_WIDTH; // Actual scale * 2 to handle 1.5x filters
+		
+		draw_params.gap = ((nds_screen.orientation == ORIENT_VERTICAL) || (nds_screen.orientation == ORIENT_HYBRID_EQUAL)
+				|| (nds_screen.orientation == ORIENT_HYBRID_VERTICAL)) ? nds_screen.gap_size * draw_params.dstScale / 2 : 0;
+		if(nds_screen.orientation == ORIENT_HYBRID_VERTICAL) {
+			if (nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180)
+				calc_hybrid_vertical_params(daW, daH, draw_params.gap, draw_params.dstScale, draw_params.imgW, draw_params.imgH);
+			else
+				calc_hybrid_vertical_params(daH, daW, draw_params.gap, draw_params.dstScale, draw_params.imgH, draw_params.imgW);
+		}
+		else {
+			if (nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180) {
+				draw_params.imgW = screen_size[nds_screen.orientation].width * draw_params.dstScale / 2;
+				draw_params.imgH = screen_size[nds_screen.orientation].height * draw_params.dstScale / 2 + draw_params.gap;
+				if(nds_screen.orientation == ORIENT_HYBRID_EQUAL)
+					draw_params.imgW = (draw_params.imgW * 2.0/3.0) * (double)draw_params.imgH /
+						(double)(draw_params.imgH - draw_params.gap) + draw_params.imgW / 3.0;
+			} else {
+				draw_params.imgH = screen_size[nds_screen.orientation].width * draw_params.dstScale / 2;
+				draw_params.imgW = screen_size[nds_screen.orientation].height * draw_params.dstScale / 2 + draw_params.gap;
+				if(nds_screen.orientation == ORIENT_HYBRID_EQUAL)
+					draw_params.imgH = (draw_params.imgH * 2.0/3.0) * (double)draw_params.imgW /
+						(double)(draw_params.imgW - draw_params.gap) + draw_params.imgH / 3.0;
+			}
+			if(nds_screen.orientation == ORIENT_HYBRID_EQUAL)
+				draw_params.hybridBigScreenScale = (double)(dstH + draw_params.gap) / (double)(dstH / 2);
+		}
+		
+		// Calculate scale to fit display area to window
+		gfloat hratio = (gfloat)daW / (gfloat)draw_params.imgW;
+		gfloat vratio = (gfloat)daH / (gfloat)draw_params.imgH;
+		draw_params.ratio = MIN(hratio, vratio);
+		
+		draw_params.gapOffset = 0;
+		switch(nds_screen.orientation) {
+			case ORIENT_HYBRID_EQUAL:
+				draw_params.gapOffset = dstW * ((gdouble)(dstH + draw_params.gap) / (dstH / 2.0));
+				break;
+			case ORIENT_HYBRID_VERTICAL:
+				draw_params.gapOffset = dstW * draw_params.hybridBigScreenScale;
+				break;
+		}
+		
+		draw_params.valid = true;
 	}
-
-	// Calculate scale to fit display area to window
-	gfloat hratio = (gfloat)daW / (gfloat)imgW;
-	gfloat vratio = (gfloat)daH / (gfloat)imgH;
-	hratio = MIN(hratio, vratio);
-	vratio = hratio;
 
 	GdkDrawingContext *context = gdk_window_begin_draw_frame(window, gdk_window_get_clip_region(window));
 	cairo_t* cr = gdk_drawing_context_get_cairo_context(context);
 
 	// Scale to window size at center of area
 	cairo_translate(cr, daW / 2, daH / 2);
-	cairo_scale(cr, hratio, vratio);
+	cairo_scale(cr, draw_params.ratio, draw_params.ratio);
 	// Rotate area
 	cairo_rotate(cr, M_PI / 180 * nds_screen.rotation_angle);
 	// Translate area to top-left corner
 	if (nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180) {
-		cairo_translate(cr, -imgW / 2, -imgH / 2);
+		cairo_translate(cr, -draw_params.imgW / 2, -draw_params.imgH / 2);
 	} else {
-		cairo_translate(cr, -imgH / 2, -imgW / 2);
+		cairo_translate(cr, -draw_params.imgH / 2, -draw_params.imgW / 2);
 	}
 	// Draw both screens
-	drawTopScreen(cr, fbuf, dstW, dstH / 2, gap, nds_screen.rotation_angle, nds_screen.swap, nds_screen.orientation);
-	drawBottomScreen(cr, fbuf + dstW * dstH / 2, dstW, dstH / 2, gap, nds_screen.rotation_angle, nds_screen.swap, nds_screen.orientation);
+	drawTopScreen(cr, fbuf, dstW, dstH / 2, draw_params.gap, nds_screen.rotation_angle, nds_screen.swap, nds_screen.orientation);
+	drawBottomScreen(cr, fbuf + dstW * dstH / 2, dstW, dstH / 2, draw_params.gap, nds_screen.rotation_angle, nds_screen.swap, nds_screen.orientation);
 	// Draw gap
+	
 	cairo_set_source_rgb(cr, 0.3, 0.3, 0.3);
-	cairo_rectangle(cr, 0, dstH / 2, dstW, gap);
+	cairo_rectangle(cr, draw_params.gapOffset, dstH / 2, dstW, draw_params.gap);
 	cairo_fill(cr);
 	// Complete the touch transformation matrix
-	cairo_matrix_scale(&nds_screen.topscreen_matrix, (double)dstScale / 2, (double)dstScale / 2);
+	cairo_matrix_scale(&nds_screen.topscreen_matrix, (double)draw_params.dstScale / 2, (double)draw_params.dstScale / 2);
 	cairo_matrix_invert(&nds_screen.topscreen_matrix);
-	cairo_matrix_scale(&nds_screen.touch_matrix, (double)dstScale / 2, (double)dstScale / 2);
+	cairo_matrix_scale(&nds_screen.touch_matrix, (double)draw_params.dstScale / 2, (double)draw_params.dstScale / 2);
 	cairo_matrix_invert(&nds_screen.touch_matrix);
+	if((nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL)) {
+		cairo_matrix_scale(&nds_screen.topscreen_matrix_hybrid, (double)draw_params.dstScale / 2, (double)draw_params.dstScale / 2);
+		cairo_matrix_invert(&nds_screen.topscreen_matrix_hybrid);
+		cairo_matrix_scale(&nds_screen.touch_matrix_hybrid, (double)draw_params.dstScale / 2, (double)draw_params.dstScale / 2);
+		cairo_matrix_invert(&nds_screen.touch_matrix_hybrid);
+	}
 
 	gdk_window_end_draw_frame(window, context);
 	draw_count++;
@@ -1426,58 +1615,152 @@ static gboolean ExposeDrawingArea (GtkWidget *widget, GdkEventExpose *event, gpo
 	return TRUE;
 }
 
-static void RedrawScreen() {
-	ColorspaceConvertBuffer555To8888Opaque<true, false>((const uint16_t *)GPU->GetDisplayInfo().masterNativeBuffer, (uint32_t *)video->GetSrcBufferPtr(), GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2);
+static void RedrawScreen()
+{
+	gtk3gpuEvent->VideoFetchLock();
+	
 #ifdef HAVE_LIBAGG
-	aggDraw.hud->attach((u8*)video->GetSrcBufferPtr(), 256, 384, 1024);
-	osd->update();
-	DrawHUD();
-	osd->clear();
-#endif
+	const bool needsHUDDisplay = (
+		CommonSettings.hud.ShowInputDisplay ||
+		CommonSettings.hud.ShowGraphicalInputDisplay ||
+		CommonSettings.hud.FpsDisplay ||
+		CommonSettings.hud.FrameCounterDisplay ||
+		CommonSettings.hud.ShowLagFrameCounter ||
+		CommonSettings.hud.ShowMicrophone ||
+		CommonSettings.hud.ShowRTC ||
+		HudEditorMode
+	);
+	
+	if (needsHUDDisplay)
+	{
+		const int w = (int)video->GetSrcWidth();
+		const int h = (int)video->GetSrcHeight();
+		const double oldGpuScaleFactor = osd->scale;
+		const double newGpuScaleFactor = ( ((double)w / (double)GPU_FRAMEBUFFER_NATIVE_WIDTH) + ((double)h / (double)(GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2.0)) ) / 2.0;
+		
+		if ( ((newGpuScaleFactor + 0.001) < oldGpuScaleFactor) || ((newGpuScaleFactor - 0.001) > oldGpuScaleFactor) )
+		{
+#ifdef AGG2D_USE_VECTORFONTS
+			if (vectorFontFile.size() > 0)
+			{
+				aggDraw.hud->setVectorFont(vectorFontFile, VECTOR_FONT_BASE_SIZE * newGpuScaleFactor, true);
+				osd->useVectorFonts = (newGpuScaleFactor >= 1.1f);
+			}
+			else
+			{
+				osd->useVectorFonts = false;
+			}
+#endif // AGG2D_USE_VECTORFONTS
+			
+			Agg_setCustomSize(w, h);
+			osd->scale = newGpuScaleFactor;
+			Hud.rescale(oldGpuScaleFactor, newGpuScaleFactor);
+			HudSaveLayout();
+			aggDraw.hud->setDrawTargetDims( (u8 *)video->GetSrcBufferPtr(), w, h, w * sizeof(u32) );
+		}
+		
+		osd->update();
+		DrawHUD();
+		osd->clear();
+	}
+#endif // HAVE_LIBAGG
+	
 	video->RunFilter();
+	gtk3gpuEvent->VideoFetchUnlock();
+	
 	gtk_widget_queue_draw(pDrawingArea);
 }
 
 /////////////////////////////// KEYS AND STYLUS UPDATE ///////////////////////////////////////
 
+static bool move_started_in_big_screen = false;
+static bool hud_move_started_in_big_screen = false;
+
 #ifdef HAVE_LIBAGG
 static gboolean rotoscaled_hudedit(gint x, gint y, gboolean start)
 {
+	const size_t videoWidth  = video->GetSrcWidth();
+	const size_t videoHeight = video->GetSrcHeight();
+	const int scaleFactor = (int)( ( (((float)videoWidth / (float)GPU_FRAMEBUFFER_NATIVE_WIDTH) + ((float)videoHeight / ((float)GPU_FRAMEBUFFER_NATIVE_HEIGHT*2.0f))) / 2.0f ) + 0.5f );
 	double devX, devY;
-	gint X, Y, topX = -1, topY = -1, botX = -1, botY = -1;
+	gint X, Y, topX = -1, topY = -1, botX = -1, botY = -1, hybTopX = -1, hybTopY = -1, hybBotX = -1, hybBotY = -1;
 	static gint startScreen = 0;
+	bool hybrid = ((nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL)) &&
+				  (draw_params.hybridBigScreenScale > 0.0);
 
 	if (nds_screen.orientation != ORIENT_SINGLE || !nds_screen.swap) {
 		devX = x;
 		devY = y;
 		cairo_matrix_transform_point(&nds_screen.topscreen_matrix, &devX, &devY);
-		topX = devX;
-		topY = devY;
+		topX = devX * scaleFactor;
+		topY = devY * scaleFactor;
+		
+		if(hybrid && !nds_screen.swap) {
+			devX = x;
+			devY = y;
+			cairo_matrix_transform_point(&nds_screen.topscreen_matrix_hybrid, &devX, &devY);
+			hybTopX = devX * scaleFactor;
+			hybTopY = devY * scaleFactor;
+		}
 	}
 
 	if (nds_screen.orientation != ORIENT_SINGLE || nds_screen.swap) {
 		devX = x;
 		devY = y;
 		cairo_matrix_transform_point(&nds_screen.touch_matrix, &devX, &devY);
-		botX = devX;
-		botY = devY;
+		botX = devX * scaleFactor;
+		botY = devY * scaleFactor;
+		
+		if(hybrid && nds_screen.swap) {
+			devX = x;
+			devY = y;
+			cairo_matrix_transform_point(&nds_screen.touch_matrix_hybrid, &devX, &devY);
+			hybBotX = devX * scaleFactor;
+			hybBotY = devY * scaleFactor;
+		}
 	}
 
-	if (topX >= 0 && topY >= 0 && topX < 256 && topY < 192) {
+	if (topX >= 0 && topY >= 0 && topX < videoWidth && topY < videoHeight) {
 		X = topX;
-		Y = topY + (nds_screen.swap ? 192 : 0);
+		Y = topY + (osd->swapScreens ? videoHeight : 0);
 		startScreen = 0;
-	} else if (botX >= 0 && botY >= 0 && botX < 256 && botY < 192) {
+		if(start)
+			hud_move_started_in_big_screen = false;
+	} else if (hybTopX >= 0 && hybTopY >= 0 && hybTopX < videoWidth && hybTopY < videoHeight) {
+		X = hybTopX;
+		Y = hybTopY;
+		startScreen = 0;
+		if(start)
+			hud_move_started_in_big_screen = true;
+	} else if (botX >= 0 && botY >= 0 && botX < videoWidth && botY < videoHeight) {
 		X = botX;
-		Y = botY + (nds_screen.swap ? 0 : 192);
+		Y = botY + (osd->swapScreens ? 0 : videoHeight);
 		startScreen = 1;
+		if(start)
+			hud_move_started_in_big_screen = false;
+	} else if (hybBotX >= 0 && hybBotY >= 0 && hybBotX < videoWidth && hybBotY < videoHeight) {
+		X = hybBotX;
+		Y = hybBotY + videoHeight;
+		startScreen = 1;
+		if(start)
+			hud_move_started_in_big_screen = true;
 	} else if (!start) {
 		if (startScreen == 0) {
-			X = CLAMP(topX, 0, 255);
-			Y = CLAMP(topY, 0, 191) + (nds_screen.swap ? 192 : 0);
+			if(!hud_move_started_in_big_screen || !hybrid) {
+				X = CLAMP(topX, 0, videoWidth-1);
+				Y = CLAMP(topY, 0, videoHeight-1) + (osd->swapScreens ? videoHeight : 0);
+			} else {
+				X = CLAMP(hybTopX, 0, videoWidth-1);
+				Y = CLAMP(hybTopY, 0, videoHeight-1);
+			}
 		} else {
-			X = CLAMP(botX, 0, 255);
-			Y = CLAMP(botY, 0, 191) + (nds_screen.swap ? 0 : 192);
+			if(!hud_move_started_in_big_screen || !hybrid) {
+				X = CLAMP(botX, 0, videoWidth-1);
+				Y = CLAMP(botY, 0, videoHeight-1) + (osd->swapScreens ? 0 : videoHeight);
+			} else {
+				X = CLAMP(hybBotX, 0, videoWidth-1);
+				Y = CLAMP(hybBotY, 0, videoHeight-1) + videoHeight;
+			}
 		}
 	} else {
 		LOG("TopX=%d, TopY=%d, BotX=%d, BotY=%d\n", topX, topY, botX, botY);
@@ -1509,13 +1792,33 @@ static gboolean rotoscaled_touchpos(gint x, gint y, gboolean start)
 
     LOG("X=%d, Y=%d\n", X, Y);
 
-    if (!start || (X >= 0 && Y >= 0 && X < 256 && Y < 192)) {
+    if ((!start && !move_started_in_big_screen) || (X >= 0 && Y >= 0 && X < 256 && Y < 192)) {
+        if(start)
+			move_started_in_big_screen = false;
         EmuX = CLAMP(X, 0, 255);
         EmuY = CLAMP(Y, 0, 191);
         NDS_setTouchPos(EmuX, EmuY);
         return TRUE;
     }
-
+	
+	if((((nds_screen.orientation == ORIENT_HYBRID_EQUAL) ||
+		 (nds_screen.orientation == ORIENT_HYBRID_VERTICAL)) && (draw_params.hybridBigScreenScale > 0.0)) && (nds_screen.swap)) {
+		devX = x;
+		devY = y;
+		cairo_matrix_transform_point(&nds_screen.touch_matrix_hybrid, &devX, &devY);
+		X = devX;
+		Y = devY;
+		
+		if ((!start && move_started_in_big_screen) || (X >= 0 && Y >= 0 && X < 256 && Y < 192)) {
+			if(start)
+				move_started_in_big_screen = true;
+			EmuX = CLAMP(X, 0, 255);
+			EmuY = CLAMP(Y, 0, 191);
+			NDS_setTouchPos(EmuX, EmuY);
+			return TRUE;
+		}
+	}
+	
     return FALSE;
 }
 
@@ -1555,13 +1858,9 @@ static gboolean Stylus_Press(GtkWidget * w, GdkEventButton * e,
     GdkModifierType state;
     gint x, y;
 
-#if 0
     if (e->button == 3) {
-        GtkWidget * pMenu = gtk_menu_item_get_submenu ( GTK_MENU_ITEM(
-                    gtk_ui_manager_get_widget (ui_manager, "/MainMenu/ViewMenu")));
-        gtk_menu_popup(GTK_MENU(pMenu), NULL, NULL, NULL, NULL, 3, e->time);
+        gtk_menu_popup_at_pointer(pPopupMenu, (GdkEvent *) e);
     }
-#endif
 
     if (e->button == 1) {
         gdk_window_get_device_position(gtk_widget_get_window(w), e->device, &x, &y, &state);
@@ -1592,7 +1891,7 @@ static gboolean Stylus_Release(GtkWidget *w, GdkEventButton *e, gpointer data)
 
 static void loadgame(int num){
    if (desmume_running())
-   {   
+   {
        Pause(NULL, NULL, NULL);
        loadstate_slot(num);
        Launch(NULL, NULL, NULL);
@@ -1604,7 +1903,7 @@ static void loadgame(int num){
 
 static void savegame(int num){
    if (desmume_running())
-   {   
+   {
        Pause(NULL, NULL, NULL);
        savestate_slot(num);
        Launch(NULL, NULL, NULL);
@@ -1656,20 +1955,30 @@ static gint Key_Release(GtkWidget *w, GdkEventKey *e, gpointer data)
 
 /////////////////////////////// SET AUDIO VOLUME //////////////////////////////////////
 
+static int ConvertSDLVolumeToSPU(int sdl_volume)
+{
+	int tmp = sdl_volume * 100;
+	if (tmp % SDL_MIX_MAXVOLUME == 0)
+	{
+		return tmp/SDL_MIX_MAXVOLUME;
+	}
+	return (tmp/SDL_MIX_MAXVOLUME)+1;
+}
+
 static void CallbackSetAudioVolume(GtkWidget *scale, gpointer data)
 {
-	SNDSDLSetAudioVolume(gtk_range_get_value(GTK_RANGE(scale)));
-	config.audio_volume = SNDSDLGetAudioVolume();
+	SPU_SetVolume(gtk_range_get_value(GTK_RANGE(scale)));
+	config.audio_volume = ConvertSDLVolumeToSPU(SNDSDLGetAudioVolume());
 }
 
 static void SetAudioVolume(GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
 	GtkWidget *dialog = NULL;
 	GtkWidget *scale = NULL;
-	int audio_volume = SNDSDLGetAudioVolume();
+	int audio_volume = ConvertSDLVolumeToSPU(SNDSDLGetAudioVolume());
 	dialog = gtk_dialog_new_with_buttons("Set audio volume", GTK_WINDOW(pWindow), GTK_DIALOG_MODAL, "_OK", GTK_RESPONSE_OK, "_Cancel", GTK_RESPONSE_CANCEL, NULL);
-	scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, SDL_MIX_MAXVOLUME, 1);
-	gtk_range_set_value(GTK_RANGE(scale), SNDSDLGetAudioVolume());
+	scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+	gtk_range_set_value(GTK_RANGE(scale), audio_volume);
 	g_signal_connect(G_OBJECT(scale), "value-changed", G_CALLBACK(CallbackSetAudioVolume), NULL);
 	gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), scale, TRUE, FALSE, 0);
 	gtk_widget_show_all(gtk_dialog_get_content_area(GTK_DIALOG(dialog)));
@@ -1678,9 +1987,10 @@ static void SetAudioVolume(GSimpleAction *action, GVariant *parameter, gpointer 
 		case GTK_RESPONSE_OK:
 			break;
 		case GTK_RESPONSE_CANCEL:
+		case GTK_RESPONSE_DELETE_EVENT:
 		case GTK_RESPONSE_NONE:
-			SNDSDLSetAudioVolume(audio_volume);
-			config.audio_volume = SNDSDLGetAudioVolume();
+			SPU_SetVolume(audio_volume);
+			config.audio_volume = audio_volume;
 			break;
 	}
 	gtk_widget_destroy(dialog);
@@ -1791,7 +2101,11 @@ static void Edit_Controls(GSimpleAction *action, GVariant *parameter, gpointer u
     GtkWidget *ecDialog;
     GtkWidget *ecKey;
     gchar *Key_Label;
+    u32 keyboard_cfg_sdl[NB_KEYS];
     int i;
+    
+    g_assert(sizeof(Keypad_Temp) == sizeof(keyboard_cfg) &&
+        sizeof(keyboard_cfg) == sizeof(keyboard_cfg_sdl));
 
     memcpy(&Keypad_Temp, &keyboard_cfg, sizeof(keyboard_cfg));
 
@@ -1814,8 +2128,17 @@ static void Edit_Controls(GSimpleAction *action, GVariant *parameter, gpointer u
 
     switch (gtk_dialog_run(GTK_DIALOG(ecDialog))) {
     case GTK_RESPONSE_OK:
-        memcpy(&keyboard_cfg, &Keypad_Temp, sizeof(keyboard_cfg));
-        desmume_config_update_keys(keyfile);
+        /* convert keycodes to SDL for the cli frontend, since it has no config menu */
+        for (i = 0; i < NB_KEYS; ++i) {
+            int sk = gdk_to_sdl_keycode(Keypad_Temp[i]);
+            /* if we don't know the keycode, chances are that SDL knows it anyways */
+            if (sk == -1) sk = (u32) Keypad_Temp[i];
+            keyboard_cfg_sdl[i] = sk;
+        }
+        memcpy(keyboard_cfg, keyboard_cfg_sdl, sizeof(keyboard_cfg));
+        desmume_config_update_keys(keyfile, "SDLKEYS");
+        memcpy(keyboard_cfg, Keypad_Temp, sizeof(keyboard_cfg));
+        desmume_config_update_keys(keyfile, "KEYS");
         break;
     case GTK_RESPONSE_CANCEL:
     case GTK_RESPONSE_NONE:
@@ -1823,6 +2146,29 @@ static void Edit_Controls(GSimpleAction *action, GVariant *parameter, gpointer u
     }
     gtk_widget_destroy(ecDialog);
 
+}
+
+static gboolean JoyKeyAcceptTimerFunc(gpointer data)
+{
+    if(!in_joy_config_mode)
+        return FALSE;
+    struct modify_key_ctx *ctx = (struct modify_key_ctx*)data;
+    bool modified = FALSE;
+    u16 key=get_joy_key(ctx->key_id, &modified);
+    if(modified) {
+        
+        ctx->mk_key_chosen = key;
+        gchar* YouPressed = g_strdup_printf("You pressed : %d\nClick OK to keep this key.", ctx->mk_key_chosen);
+        gtk_label_set_text(GTK_LABEL(ctx->label), YouPressed);
+        g_free(YouPressed);
+        return FALSE;
+    }
+    return in_joy_config_mode;
+}
+
+static void JoyKeyAcceptTimerStart(GtkWidget *w, GdkEventFocus *e, struct modify_key_ctx *ctx)
+{
+    g_timeout_add(200, JoyKeyAcceptTimerFunc, ctx);
 }
 
 static void AcceptNewJoyKey(GtkWidget *w, GdkEventFocus *e, struct modify_key_ctx *ctx)
@@ -1847,7 +2193,7 @@ static void Modify_JoyKey(GtkWidget* widget, gpointer data)
     Key = GPOINTER_TO_INT(data);
     /* Joypad keys start at 1 */
     ctx.key_id = Key+1;
-    ctx.mk_key_chosen = 0;
+    ctx.mk_key_chosen = Keypad_Temp[Key];
     Title = g_strdup_printf("Press \"%s\" key ...\n", key_names[Key]);
     mkDialog = gtk_dialog_new_with_buttons(Title,
         GTK_WINDOW(pWindow),
@@ -1861,8 +2207,10 @@ static void Modify_JoyKey(GtkWidget* widget, gpointer data)
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(mkDialog))), ctx.label, TRUE, FALSE, 0);
     gtk_widget_show_all(gtk_dialog_get_content_area(GTK_DIALOG(mkDialog)));
 
-    g_signal_connect(G_OBJECT(mkDialog), "focus_in_event", G_CALLBACK(AcceptNewJoyKey), &ctx);
-   
+    in_joy_config_mode = true;
+    g_signal_connect(G_OBJECT(mkDialog), "focus_in_event", G_CALLBACK(JoyKeyAcceptTimerStart), &ctx);
+    JoyKeyAcceptTimerFunc(&ctx);
+	
     switch(gtk_dialog_run(GTK_DIALOG(mkDialog))) {
     case GTK_RESPONSE_OK:
         Keypad_Temp[Key] = ctx.mk_key_chosen;
@@ -1875,6 +2223,7 @@ static void Modify_JoyKey(GtkWidget* widget, gpointer data)
         ctx.mk_key_chosen = 0;
         break;
     }
+    in_joy_config_mode = false;
 
     gtk_widget_destroy(mkDialog);
 
@@ -1956,7 +2305,7 @@ static void Edit_Joystick_Controls(GSimpleAction *action, GVariant *parameter, g
 
     switch (gtk_dialog_run(GTK_DIALOG(ecDialog))) {
     case GTK_RESPONSE_OK:
-        memcpy(&joypad_cfg, &Keypad_Temp, sizeof(keyboard_cfg));
+        memcpy(&joypad_cfg, &Keypad_Temp, sizeof(joypad_cfg));
         desmume_config_update_joykeys(keyfile);
         break;
     case GTK_RESPONSE_CANCEL:
@@ -1973,20 +2322,34 @@ static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, g
 	GtkGrid *wGrid;
 	GtkComboBox *coreCombo, *wScale, *wMultisample;
 	GtkToggleButton *wPosterize, *wSmoothing, *wHCInterpolate;
+	GtkSpinButton *wGPUScale;
 
 	GtkBuilder *builder = gtk_builder_new_from_resource("/org/desmume/DeSmuME/graphics.ui");
 	dialog = GTK_DIALOG(gtk_builder_get_object(builder, "dialog"));
 	wGrid = GTK_GRID(gtk_builder_get_object(builder, "graphics_grid"));
 	coreCombo = GTK_COMBO_BOX(gtk_builder_get_object(builder, "core_combo"));
 	wScale = GTK_COMBO_BOX(gtk_builder_get_object(builder, "scale"));
+	wGPUScale = GTK_SPIN_BUTTON(gtk_builder_get_object(builder, "gpuscale"));
+	gtk_spin_button_set_range(wGPUScale, GPU_SCALE_FACTOR_MIN, GPU_SCALE_FACTOR_MAX);
+	gtk_spin_button_set_increments(wGPUScale, 0.5, 1.0);
 	wMultisample = GTK_COMBO_BOX(gtk_builder_get_object(builder, "multisample"));
 	wPosterize = GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "posterize"));
 	wSmoothing = GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "smoothing"));
 	wHCInterpolate = GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "hc_interpolate"));
 	g_object_unref(builder);
 
-#ifndef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_ES)
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 4);
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 3);
 	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 2);
+#elif defined(ENABLE_OPENGL_STANDARD)
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 5);
+#else
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 5);
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 4);
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 3);
+	gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(coreCombo), 2);
+	gtk_grid_remove_row(wGrid, 5);
 	gtk_grid_remove_row(wGrid, 4);
 #endif
 	gtk_combo_box_set_active(coreCombo, cur3DCore);
@@ -1994,13 +2357,16 @@ static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, g
 	// The shift it work for scale up to 4. For scaling more than 4, a mapping function is required
 	gtk_combo_box_set_active(wScale, CommonSettings.GFX3D_Renderer_TextureScalingFactor >> 1);
 
+	//GPU scaling factor
+	gtk_spin_button_set_value(wGPUScale, gpu_scale_factor);
+
 	// 3D Texture Deposterization
 	gtk_toggle_button_set_active(wPosterize, CommonSettings.GFX3D_Renderer_TextureDeposterize);
 
 	// 3D Texture Smoothing
 	gtk_toggle_button_set_active(wSmoothing, CommonSettings.GFX3D_Renderer_TextureSmoothing);
 
-#ifdef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
 	// OpenGL Multisample
 	int currentMultisample = CommonSettings.GFX3D_Renderer_MultisampleSize;
 	int currentActive = 0;
@@ -2023,21 +2389,59 @@ static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, g
     	// Change only if needed
 		if (sel3DCore != cur3DCore)
 		{
-			if (sel3DCore == 2)
+			switch (sel3DCore)
 			{
-#if !defined(HAVE_OPENGL)
-				sel3DCore = RENDERID_SOFTRASTERIZER;
-#elif defined(HAVE_LIBOSMESA)
-				if (!is_osmesa_initialized())
-				{
-					init_osmesa_3Demu();
-				}
-#else
-				if (!is_sdl_initialized())
-				{
-					init_sdl_3Demu();
-				}
+#if defined(ENABLE_OPENGL_ES) && !defined(ENABLE_GLX)
+				case 2:
+	#if defined(ENABLE_EGL)
+					oglrender_init = &egl_initOpenGL_ES_3_0;
+	#else
+					oglrender_init = &sdl_initOpenGL_ES_3_0;
+	#endif
+					break;
+#elif defined(ENABLE_OPENGL_STANDARD)
+				case 2:
+	#if defined(ENABLE_GLX)
+					oglrender_init = &glx_initOpenGL_StandardAuto;
+	#elif defined(ENABLE_EGL)
+					oglrender_init = &egl_initOpenGL_StandardAuto;
+	#else
+					oglrender_init = &sdl_initOpenGL_StandardAuto;
+	#endif
+					break;
+
+				case 3:
+	#if defined(ENABLE_GLX)
+					oglrender_init = &glx_initOpenGL_LegacyAuto;
+	#elif defined(ENABLE_EGL)
+					oglrender_init = &egl_initOpenGL_LegacyAuto;
+	#else
+					oglrender_init = &sdl_initOpenGL_LegacyAuto;
+	#endif
+					break;
+
+				case 4:
+	#if defined(ENABLE_GLX)
+					oglrender_init = &glx_initOpenGL_3_2_CoreProfile;
+	#elif defined(ENABLE_EGL)
+					oglrender_init = &egl_initOpenGL_3_2_CoreProfile;
+	#else
+					oglrender_init = &sdl_initOpenGL_3_2_CoreProfile;
+	#endif
+					break;
 #endif
+				default:
+				{
+					if (sel3DCore > 0)
+					{
+						sel3DCore = RENDERID_SOFTRASTERIZER;
+					}
+					else
+					{
+						sel3DCore = RENDERID_NULL;
+					}
+					break;
+				}
 			}
 			
 			if (GPU->Change3DRendererByID(sel3DCore))
@@ -2064,11 +2468,22 @@ static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, g
 		default:
 			break;
 		}
+		
+		gpu_scale_factor = gtk_spin_button_get_value(wGPUScale);
+		if(gpu_scale_factor < GPU_SCALE_FACTOR_MIN)
+			gpu_scale_factor = GPU_SCALE_FACTOR_MIN;
+		if(gpu_scale_factor > GPU_SCALE_FACTOR_MAX)
+			gpu_scale_factor = GPU_SCALE_FACTOR_MAX;
+		gtk_spin_button_set_value(wGPUScale, gpu_scale_factor);
+		config.gpuScaleFactor = gpu_scale_factor;
+		
+		gtk3gpuEvent->SetFramebufferDimensions( (size_t)(((float)GPU_FRAMEBUFFER_NATIVE_WIDTH * gpu_scale_factor) + 0.5), (size_t)(((float)GPU_FRAMEBUFFER_NATIVE_HEIGHT * gpu_scale_factor) + 0.5) );
+		
 		CommonSettings.GFX3D_Renderer_TextureDeposterize = config.textureDeposterize = gtk_toggle_button_get_active(wPosterize);
 		CommonSettings.GFX3D_Renderer_TextureSmoothing = config.textureSmoothing = gtk_toggle_button_get_active(wSmoothing);
 		CommonSettings.GFX3D_Renderer_TextureScalingFactor = config.textureUpscale = scale;
 		CommonSettings.GFX3D_HighResolutionInterpolateColor = config.highColorInterpolation = gtk_toggle_button_get_active(wHCInterpolate);
-#ifdef HAVE_OPENGL
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
 		int selectedMultisample = gtk_combo_box_get_active(wMultisample);
 		config.multisamplingSize = multisampleSizes[selectedMultisample];
 		config.multisampling = selectedMultisample != 0;
@@ -2120,34 +2535,36 @@ static void ToggleLayerVisibility(GSimpleAction *action, GVariant *parameter, gp
 
 static void Printscreen(GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
+	const gint videoWidth  = (gint)video->GetSrcWidth();
+	const gint videoHeight = (gint)video->GetSrcHeight();
+	u8 *screenshotBuffer = (u8 *)malloc_alignedPage(videoWidth * videoHeight * sizeof(u32));
+	
     GdkPixbuf *screenshot;
     const gchar *dir;
     gchar *filename = NULL, *filen = NULL;
     GError *error = NULL;
-    u8 rgb[256 * 384 * 4];
     static int seq = 0;
     gint H, W;
 
-    //rgb = (u8 *) malloc(SCREENS_PIXEL_SIZE*SCREEN_BYTES_PER_PIXEL);
-    //if (!rgb)
-    //    return;
-
     if (nds_screen.rotation_angle == 0 || nds_screen.rotation_angle == 180) {
-        W = screen_size[nds_screen.orientation].width;
-        H = screen_size[nds_screen.orientation].height;
+        W = videoWidth;
+        H = videoHeight;
     } else {
-        W = screen_size[nds_screen.orientation].height;
-        H = screen_size[nds_screen.orientation].width;
+        W = videoHeight;
+        H = videoWidth;
     }
 
-    gpu_screen_to_rgb((u32*)rgb);
-    screenshot = gdk_pixbuf_new_from_data(rgb,
+	gtk3gpuEvent->VideoFetchLock();
+	ColorspaceConvertBuffer888xTo8888Opaque<true, false>(video->GetSrcBufferPtr(), (u32 *)screenshotBuffer, videoWidth * videoHeight);
+	gtk3gpuEvent->VideoFetchUnlock();
+	
+	screenshot = gdk_pixbuf_new_from_data(screenshotBuffer,
                           GDK_COLORSPACE_RGB,
                           TRUE,
                           8,
                           W,
                           H,
-                          W * 4,
+                          W * sizeof(u32),
                           NULL,
                           NULL);
 
@@ -2174,10 +2591,10 @@ static void Printscreen(GSimpleAction *action, GVariant *parameter, gpointer use
         seq--;
     }
 
-    //free(rgb);
     g_object_unref(screenshot);
     g_free(filename);
     g_free(filen);
+    free_aligned(screenshotBuffer);
 }
 
 #ifdef DESMUME_GTK_FIRMWARE_BROKEN
@@ -2365,6 +2782,10 @@ static void Modify_Frameskip(GSimpleAction *action, GVariant *parameter, gpointe
     if (!autoframeskip) {
         Frameskip = autoFrameskipMax;
     }
+    char buf[255];
+    snprintf(buf, sizeof buf, "Frameskip value is set to %s", string);
+    driver->AddLine(buf);
+    g_simple_action_set_state(action, parameter);
 }
 
 /////////////////////////////// TOOLS MANAGEMENT ///////////////////////////////
@@ -2425,7 +2846,7 @@ public:
 		return avout_x264.isRecording() || avout_flac.isRecording();
 	}
 
-	virtual void AVI_SoundUpdate(void* soundData, int soundLen) { 
+	virtual void AVI_SoundUpdate(void* soundData, int soundLen) {
 		avout_flac.updateAudio(soundData, soundLen);
 	}
 };
@@ -2496,7 +2917,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
 	Hud.fps3d = GPU->GetFPSRender3D();
 	
-	if(nds.idleFrameCounter==0 || oneSecond) 
+	if (nds.idleFrameCounter==0 || oneSecond)
 	{
 		u32 loadAvgARM9;
 		u32 loadAvgARM7;
@@ -2510,15 +2931,24 @@ gboolean EmuLoop(gpointer data)
 #endif
 
     /* Merge the joystick keys with the keyboard ones */
-    process_joystick_events(&keys_latch);
+    if(!in_joy_config_mode)
+        process_joystick_events(&keys_latch);
     /* Update! */
     update_keypad(keys_latch);
+    /* Update mouse position and click (source - game controller touchpad)*/
+    if(touchpad.down) {
+        NDS_setTouchPos(touchpad.x * 256, touchpad.y * 192);
+        touchpad.down = 2;
+    }
+    if(touchpad.click)
+    {
+        NDS_releaseTouch();
+        touchpad.click = 0;
+    }
 
     desmume_cycle();    /* Emule ! */
 
     _updateDTools();
-        avout_x264.updateVideo((const uint16_t *)GPU->GetDisplayInfo().masterNativeBuffer);
-	RedrawScreen();
 
     if (!config.fpslimiter || keys_latch & KEYMASK_(KEY_BOOST - 1)) {
         if (autoframeskip) {
@@ -2680,16 +3110,6 @@ static void desmume_gtk_menu_tool_layers(GtkApplication *app)
 }
 
 #ifdef HAVE_LIBAGG
-enum hud_display_enum {
-    HUD_DISPLAY_FPS,
-    HUD_DISPLAY_INPUT,
-    HUD_DISPLAY_GINPUT,
-    HUD_DISPLAY_FCOUNTER,
-    HUD_DISPLAY_LCOUNTER,
-    HUD_DISPLAY_RTC,
-    HUD_DISPLAY_MIC,
-    HUD_DISPLAY_EDITOR,
-};
 
 static void ToggleHudDisplay(hud_display_enum hudId, gboolean active)
 {
@@ -2724,6 +3144,8 @@ static void ToggleHudDisplay(hud_display_enum hudId, gboolean active)
         break;
     case HUD_DISPLAY_EDITOR:
         HudEditorMode = active;
+        if(!active)
+			HudSaveLayout();
         break;
     default:
         g_printerr("Unknown HUD toggle %u!", hudId);
@@ -2749,6 +3171,60 @@ HudMacro(HudLagCounter, HUD_DISPLAY_LCOUNTER)
 HudMacro(HudRtc, HUD_DISPLAY_RTC)
 HudMacro(HudMic, HUD_DISPLAY_MIC)
 HudMacro(HudEditor, HUD_DISPLAY_EDITOR)
+
+static void HudResetLayout(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	Hud.reset();
+	HudSaveLayout();
+}
+
+static void HudSaveCoordsToVector(HudCoordinates* pCoords, int* pDest)
+{
+	pDest[0]=pCoords->x;
+	pDest[1]=pCoords->y;
+	pDest[2]=pCoords->xsize;
+	pDest[3]=pCoords->ysize;
+}
+
+static void HudLoadCoordsFromVector(HudCoordinates* pCoords, int* pSrc)
+{
+	pCoords->x=pSrc[0];
+	pCoords->y=pSrc[1];
+	pCoords->xsize=pSrc[2];
+	pCoords->ysize=pSrc[3];
+}
+
+static void HudSaveLayout()
+{
+	std::vector<int> vec(8*4); //8 HudCoordinates
+	HudSaveCoordsToVector(&Hud.SavestateSlots, vec.data());
+	HudSaveCoordsToVector(&Hud.FpsDisplay, vec.data()+4);
+	HudSaveCoordsToVector(&Hud.FrameCounter, vec.data()+8);
+	HudSaveCoordsToVector(&Hud.InputDisplay, vec.data()+12);
+	HudSaveCoordsToVector(&Hud.GraphicalInputDisplay, vec.data()+16);
+	HudSaveCoordsToVector(&Hud.LagFrameCounter, vec.data()+20);
+	HudSaveCoordsToVector(&Hud.Microphone, vec.data()+24);
+	HudSaveCoordsToVector(&Hud.RTCDisplay, vec.data()+28);
+	config.hud_layout=vec;
+}
+
+static void HudLoadLayout()
+{
+	std::vector<int> vec=config.hud_layout;
+	if(vec.size()==8*4)
+	{
+		HudLoadCoordsFromVector(&Hud.SavestateSlots, vec.data());
+		HudLoadCoordsFromVector(&Hud.FpsDisplay, vec.data()+4);
+		HudLoadCoordsFromVector(&Hud.FrameCounter, vec.data()+8);
+		HudLoadCoordsFromVector(&Hud.InputDisplay, vec.data()+12);
+		HudLoadCoordsFromVector(&Hud.GraphicalInputDisplay, vec.data()+16);
+		HudLoadCoordsFromVector(&Hud.LagFrameCounter, vec.data()+20);
+		HudLoadCoordsFromVector(&Hud.Microphone, vec.data()+24);
+		HudLoadCoordsFromVector(&Hud.RTCDisplay, vec.data()+28);
+	}
+	else
+		Hud.reset();
+}
 
 static void desmume_gtk_menu_view_hud(GtkApplication *app)
 {
@@ -2843,8 +3319,10 @@ static void ToggleAutoFrameskip(GSimpleAction *action, GVariant *parameter, gpoi
 static void desmume_gtk_menu_tools(GtkApplication *app)
 {
     std::vector<GActionEntry> entries;
+    std::vector<std::string> names;
     for (int i = 0; i < dTools_list_size; i++) {
-        GActionEntry entry = {dTools_list[i]->shortname, Start_dTool, "u", std::to_string(i).c_str(), NULL};
+        names.push_back(std::to_string(i));
+        GActionEntry entry = {dTools_list[i]->shortname, Start_dTool, "u", names.back().c_str(), NULL};
         entries.push_back(entry);
     }
     g_action_map_add_action_entries(G_ACTION_MAP(app), entries.data(), entries.size(), NULL);
@@ -2856,6 +3334,13 @@ static gboolean timeout_exit_cb(gpointer data)
     INFO("Quit after %d seconds timeout\n", GPOINTER_TO_INT(data));
 
     return FALSE;
+}
+
+static gboolean OutOfLoopJoyDeviceCheckTimerFunc(gpointer data)
+{
+    if(!regMainLoop && !in_joy_config_mode)
+        process_joystick_device_events();
+    return !regMainLoop;
 }
 
 static void
@@ -2930,27 +3415,63 @@ common_gtk_main(GApplication *app, gpointer user_data)
 			slot2_device_type = NDS_SLOT2_NONE;
 			break;
 	}
-    
+	
     slot2_Init();
     slot2_Change((NDS_SLOT2_TYPE)slot2_device_type);
 
     /* FIXME: SDL_INIT_VIDEO is needed for joystick support to work!?
      * Perhaps it needs a "window" to catch events...? */
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
-    if(SDL_Init(SDL_INIT_TIMER|SDL_INIT_VIDEO) == -1) {
+    if(SDL_Init(SDL_INIT_TIMER|SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_GAMECONTROLLER) == -1) {
         g_printerr("Error trying to initialize SDL: %s\n",
                     SDL_GetError());
         // TODO: return a non-zero exit status.
         g_application_quit(app);
     }
+	
     desmume_init( my_config->disable_sound || !config.audio_enabled);
+	
+    gpu_scale_factor = config.gpuScaleFactor;
+    if(gpu_scale_factor < GPU_SCALE_FACTOR_MIN)
+        gpu_scale_factor = GPU_SCALE_FACTOR_MIN;
+    if(gpu_scale_factor > GPU_SCALE_FACTOR_MAX)
+        gpu_scale_factor = GPU_SCALE_FACTOR_MAX;
+    config.gpuScaleFactor = gpu_scale_factor;
+	
+    gtk3gpuEvent = new Gtk3GPUEventHandler;
+    GPU->SetEventHandler(gtk3gpuEvent);
+    gtk3gpuEvent->SetFramebufferDimensions( (size_t)(((float)GPU_FRAMEBUFFER_NATIVE_WIDTH * gpu_scale_factor) + 0.5), (size_t)(((float)GPU_FRAMEBUFFER_NATIVE_HEIGHT * gpu_scale_factor) + 0.5) );
+	
+    const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
+    video = new VideoFilter(dispInfo.customWidth, dispInfo.customHeight * 2, VideoFilterTypeID_None, CommonSettings.num_cores);
+    g_printerr("Using %d threads for video filter.\n", CommonSettings.num_cores);
 
     /* Init the hud / osd stuff */
 #ifdef HAVE_LIBAGG
+	SDL_DisplayMode cur_mode;
+	if(!SDL_GetCurrentDisplayMode(0, &cur_mode))
+		aggDraw.screenBytesPerPixel = SDL_BYTESPERPIXEL(cur_mode.format);
+	
     Desmume_InitOnce();
     Hud.reset();
     osd = new OSDCLASS(-1);
-#endif
+	
+#ifdef AGG2D_USE_VECTORFONTS
+	if (vectorFontFile.size() > 0)
+	{
+		aggDraw.hud->setVectorFont(vectorFontFile, VECTOR_FONT_BASE_SIZE, true);
+		osd->useVectorFonts = false;
+	}
+	else
+	{
+		osd->useVectorFonts = false;
+	}
+#endif // AGG2D_USE_VECTORFONTS
+	
+	Agg_setCustomSize(video->GetSrcWidth(), video->GetSrcHeight());
+	osd->scale = 1.0;
+	aggDraw.hud->setDrawTargetDims( (u8 *)video->GetSrcBufferPtr(), video->GetSrcWidth(), video->GetSrcHeight(), video->GetSrcWidth() * sizeof(u32) );
+#endif // HAVE_LIBAGG
 
     /*
      * Activate the GDB stubs
@@ -2964,7 +3485,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
         arm9_gdb_stub = createStub_gdb( my_config->arm9_gdb_port,
                                          &NDS_ARM9,
                                          &arm9_direct_memory_iface);
-        
+		
         if ( arm9_gdb_stub == NULL) {
             g_printerr("Failed to create ARM9 gdbstub on port %d\n",
                        my_config->arm9_gdb_port);
@@ -2978,7 +3499,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
         arm7_gdb_stub = createStub_gdb( my_config->arm7_gdb_port,
                                          &NDS_ARM7,
                                          &arm7_base_memory_iface);
-        
+		
         if ( arm7_gdb_stub == NULL) {
             g_printerr("Failed to create ARM7 gdbstub on port %d\n",
                        my_config->arm7_gdb_port);
@@ -2996,16 +3517,13 @@ common_gtk_main(GApplication *app, gpointer user_data)
         g_application_quit(app);
 
     dTools_running = (BOOL*)malloc(sizeof(BOOL) * dTools_list_size);
-    if (dTools_running != NULL) 
-      memset(dTools_running, FALSE, sizeof(BOOL) * dTools_list_size); 
+    if (dTools_running != NULL)
+      memset(dTools_running, FALSE, sizeof(BOOL) * dTools_list_size);
 
     keyfile = desmume_config_read_file(gtk_kb_cfg);
 
     memset(&nds_screen, 0, sizeof(nds_screen));
     nds_screen.orientation = ORIENT_VERTICAL;
-
-    g_printerr("Using %d threads for video filter.\n", CommonSettings.num_cores);
-    video = new VideoFilter(256, 384, VideoFilterTypeID_None, CommonSettings.num_cores);
 
     /* Fetch the main elements from the window */
     GtkBuilder *builder = gtk_builder_new_from_resource("/org/desmume/DeSmuME/main.ui");
@@ -3013,7 +3531,15 @@ common_gtk_main(GApplication *app, gpointer user_data)
     pToolBar = GTK_WIDGET(gtk_builder_get_object(builder, "toolbar"));
     pDrawingArea = GTK_WIDGET(gtk_builder_get_object(builder, "drawing-area"));
     pStatusBar = GTK_WIDGET(gtk_builder_get_object(builder, "status-bar"));
+    pContentBox = GTK_WIDGET(gtk_builder_get_object(builder, "content-box"));
     g_object_unref(builder);
+
+    /* Set colors for content box background and status bar text */
+    GdkRGBA color_black = { 0.0, 0.0, 0.0, 1.0 };
+    gtk_widget_override_background_color(pContentBox, GTK_STATE_FLAG_NORMAL, &color_black);
+
+    GdkRGBA color_soft_gray = { 0.8, 0.8, 0.8, 1.0 };
+    gtk_widget_override_color(pStatusBar, GTK_STATE_FLAG_NORMAL, &color_soft_gray);
 
     gtk_application_add_window(GTK_APPLICATION(app), GTK_WINDOW(pWindow));
 
@@ -3266,8 +3792,14 @@ common_gtk_main(GApplication *app, gpointer user_data)
         case WINSIZE_3:
             string = "3";
             break;
+        case WINSIZE_3HALF:
+            string = "3.5";
+            break;
         case WINSIZE_4:
             string = "4";
+            break;
+        case WINSIZE_4HALF:
+            string = "4.5";
             break;
         case WINSIZE_5:
             string = "5";
@@ -3275,7 +3807,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
     }
     g_simple_action_set_state(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "winsize")), g_variant_new_string(string.c_str()));
 
-    if (config.view_orient < ORIENT_VERTICAL || config.view_orient > ORIENT_SINGLE) {
+    if (config.view_orient < ORIENT_VERTICAL || config.view_orient > ORIENT_HYBRID_VERTICAL) {
         config.view_orient = ORIENT_VERTICAL;
     }
     nds_screen.orientation = (orientation_enum)config.view_orient.get();
@@ -3289,6 +3821,12 @@ common_gtk_main(GApplication *app, gpointer user_data)
         case ORIENT_SINGLE:
             string = "single";
             break;
+        case ORIENT_HYBRID_EQUAL:
+            string = "hybrid_equal";
+            break;
+        case ORIENT_HYBRID_VERTICAL:
+            string = "hybrid_vertical";
+            break;
     }
     g_simple_action_set_state(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "orient")), g_variant_new_string(string.c_str()));
 
@@ -3301,9 +3839,18 @@ common_gtk_main(GApplication *app, gpointer user_data)
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "importbackup")), FALSE);
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "exportbackup")), FALSE);
 
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "savestate")), FALSE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "loadstate")), FALSE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "save_state_to")), FALSE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "load_state_from")), FALSE);
+
     nds_screen.gap_size = config.view_gap ? GAP_SIZE : 0;
 
     nds_screen.swap = config.view_swap;
+    #ifdef HAVE_LIBAGG
+        bool hybrid = (nds_screen.orientation == ORIENT_HYBRID_EQUAL) || (nds_screen.orientation == ORIENT_HYBRID_VERTICAL);
+        osd->swapScreens = nds_screen.swap && !hybrid;
+    #endif
     g_simple_action_set_state(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "swapscreens")), g_variant_new_boolean(config.view_swap));
 
     builder = gtk_builder_new_from_resource("/org/desmume/DeSmuME/menu.ui");
@@ -3340,7 +3887,12 @@ common_gtk_main(GApplication *app, gpointer user_data)
     g_menu_append_submenu(view_menu, "_HUD", hud);
 
     gtk_application_set_menubar(GTK_APPLICATION(app), menubar);
+
+    GMenu *popup_menu = G_MENU(gtk_builder_get_object(builder, "popup"));
+    pPopupMenu = (GtkMenu *) gtk_menu_new_from_model(G_MENU_MODEL(popup_menu));
+    gtk_menu_attach_to_widget(pPopupMenu, pWindow, NULL);
     g_object_unref(builder);
+
     pApp = GTK_APPLICATION(app);
 
     GtkRecentManager *manager = gtk_recent_manager_get_default();
@@ -3349,7 +3901,8 @@ common_gtk_main(GApplication *app, gpointer user_data)
         // TODO: Why is there no GTK_RECENT_INFO()?!
         GtkRecentInfo *info = static_cast<GtkRecentInfo*>(data);
         const char *mime = gtk_recent_info_get_mime_type(info);
-        if (strcmp(mime, "application/x-nintendo-ds-rom") != 0) {
+        if (strcmp(mime, "application/x-nintendo-ds-rom") != 0 &&
+            strcmp(mime, "application/vnd.nintendo.nitro.rom") != 0) {
             gtk_recent_info_unref(info);
             return;
         }
@@ -3358,7 +3911,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
         const char *name = gtk_recent_info_get_display_name(info);
         // TODO: Is that enough?  Maybe allocate instead?
         char action[1024];
-        sprintf(action, "app.recent('%s')", uri);
+        sprintf(action, "app.recent(\"%s\")", uri);
         g_menu_append(G_MENU(user_data), name, action);
 
         gtk_recent_info_unref(info);
@@ -3422,22 +3975,54 @@ common_gtk_main(GApplication *app, gpointer user_data)
         g_simple_action_set_state(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "enablefpslimiter")), g_variant_new_boolean(FALSE));
     }
 
-#if defined(HAVE_OPENGL) && defined(OGLRENDER_3_2_H)
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
+	#if defined(OGLRENDER_3_2_H)
     OGLLoadEntryPoints_3_2_Func = OGLLoadEntryPoints_3_2;
     OGLCreateRenderer_3_2_Func = OGLCreateRenderer_3_2;
-#endif
+	#endif
+	#if defined(OGLRENDER_ES3_H)
+	OGLLoadEntryPoints_ES_3_0_Func = &OGLLoadEntryPoints_ES_3_0;
+	OGLCreateRenderer_ES_3_0_Func = &OGLCreateRenderer_ES_3_0;
+	#endif
+
+	#if defined(ENABLE_GLX)
+	oglrender_init = &glx_initOpenGL_StandardAuto;
+	oglrender_deinit = &glx_deinitOpenGL;
+	oglrender_beginOpenGL = &glx_beginOpenGL;
+	oglrender_endOpenGL = &glx_endOpenGL;
+	oglrender_framebufferDidResizeCallback = &glx_framebufferDidResizeCallback;
+	#elif defined(ENABLE_EGL)
+	oglrender_init = &egl_initOpenGL_StandardAuto;
+	oglrender_deinit = &egl_deinitOpenGL;
+	oglrender_beginOpenGL = &egl_beginOpenGL;
+	oglrender_endOpenGL = &egl_endOpenGL;
+	oglrender_framebufferDidResizeCallback = &egl_framebufferDidResizeCallback;
+	#else
+	oglrender_init = &sdl_initOpenGL_StandardAuto;
+	oglrender_deinit = &sdl_deinitOpenGL;
+	oglrender_beginOpenGL = &sdl_beginOpenGL;
+	oglrender_endOpenGL = &sdl_endOpenGL;
+	oglrender_framebufferDidResizeCallback = &sdl_framebufferDidResizeCallback;
+	#endif
+#endif // ENABLE_OPENGL_STANDARD || ENABLE_OPENGL_ES
 
     //Set the 3D emulation to use
     int core = my_config->engine_3d;
     // setup the gdk 3D emulation;
 
     // Check if commandLine argument was passed or not
-    if (core == -1) {
+    if (core == -1)
+	{
     	// If it was not passed, then get the Renderer config from the file
     	core = config.core3D;
 
     	// Check if it is valid
-    	if (!(core >= 0 && core <= 2)) {
+#if defined(ENABLE_OPENGL_ES)
+    	if (!(core >= 0 && core <= 2))
+#elif defined(ENABLE_OPENGL_STANDARD)
+		if (!(core >= 0 && core <= 4))
+#endif
+		{
     		// If it is invalid, reset it to SoftRasterizer
     		core = 1;
     	}
@@ -3445,21 +4030,59 @@ common_gtk_main(GApplication *app, gpointer user_data)
         my_config->engine_3d = core;
     }
 
-	if (core == 2)
+	switch (core)
 	{
-#if !defined(HAVE_OPENGL)
-		core = RENDERID_SOFTRASTERIZER;
-#elif defined(HAVE_LIBOSMESA)
-		if (!is_osmesa_initialized())
-		{
-			init_osmesa_3Demu();
-		}
-#else
-		if (!is_sdl_initialized())
-		{
-			init_sdl_3Demu();
-		}
+#if defined(ENABLE_OPENGL_ES) && !defined(ENABLE_GLX)
+		case 2:
+	#if defined(ENABLE_EGL)
+			oglrender_init = &egl_initOpenGL_ES_3_0;
+	#else
+			oglrender_init = &sdl_initOpenGL_ES_3_0;
+	#endif
+			break;
+#elif defined(ENABLE_OPENGL_STANDARD)
+		case 2:
+	#if defined(ENABLE_GLX)
+			oglrender_init = &glx_initOpenGL_StandardAuto;
+	#elif defined(ENABLE_EGL)
+			oglrender_init = &egl_initOpenGL_StandardAuto;
+	#else
+			oglrender_init = &sdl_initOpenGL_StandardAuto;
+	#endif
+			break;
+
+		case 3:
+	#if defined(ENABLE_GLX)
+			oglrender_init = &glx_initOpenGL_LegacyAuto;
+	#elif defined(ENABLE_EGL)
+			oglrender_init = &egl_initOpenGL_LegacyAuto;
+	#else
+			oglrender_init = &sdl_initOpenGL_LegacyAuto;
+	#endif
+			break;
+
+		case 4:
+	#if defined(ENABLE_GLX)
+			oglrender_init = &glx_initOpenGL_3_2_CoreProfile;
+	#elif defined(ENABLE_EGL)
+			oglrender_init = &egl_initOpenGL_3_2_CoreProfile;
+	#else
+			oglrender_init = &sdl_initOpenGL_3_2_CoreProfile;
+	#endif
+			break;
 #endif
+		default:
+		{
+			if (core > 0)
+			{
+				core = RENDERID_SOFTRASTERIZER;
+			}
+			else
+			{
+				core = RENDERID_NULL;
+			}
+			break;
+		}
 	}
 
 	if (!GPU->Change3DRendererByID(core)) {
@@ -3481,7 +4104,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
 
     backup_setManualBackupType(my_config->savetype);
 
-    // Command line arg 
+    // Command line arg
     if( my_config->nds_file != "") {
         if(Open( my_config->nds_file.c_str()) >= 0) {
             my_config->process_movieCommands();
@@ -3509,7 +4132,7 @@ common_gtk_main(GApplication *app, gpointer user_data)
         g_timeout_add_seconds(my_config->timeout, timeout_exit_cb, GINT_TO_POINTER(my_config->timeout));
     }
 
-    SNDSDLSetAudioVolume(config.audio_volume);
+    SPU_SetVolume(config.audio_volume);
 
     /* Video filter parameters */
     video->SetFilterParameteri(VF_PARAM_SCANLINE_A, _scanline_filter_a);
@@ -3518,22 +4141,34 @@ common_gtk_main(GApplication *app, gpointer user_data)
     video->SetFilterParameteri(VF_PARAM_SCANLINE_D, _scanline_filter_d);
 
 	RedrawScreen();
+	g_timeout_add(200, OutOfLoopJoyDeviceCheckTimerFunc, 0);
 }
 
 static void Teardown() {
+#ifdef HAVE_LIBAGG
+	HudSaveLayout();
+#endif
+	
     delete video;
-
+    
 	config.save();
 	avout_x264.end();
 	avout_flac.end();
 
     desmume_free();
 
-#if defined(HAVE_LIBOSMESA)
-	deinit_osmesa_3Demu();
-#else
-	deinit_sdl_3Demu();
-#endif
+    delete gtk3gpuEvent;
+    gtk3gpuEvent = NULL;
+	
+#if defined(ENABLE_OPENGL_STANDARD) || defined(ENABLE_OPENGL_ES)
+    #if defined(ENABLE_GLX)
+	glx_deinitOpenGL();
+    #elif defined(ENABLE_EGL)
+	egl_deinitOpenGL();
+    #else
+	sdl_deinitOpenGL();
+    #endif
+#endif // ENABLE_OPENGL_STANDARD || ENABLE_OPENGL_ES
 
     /* Unload joystick */
     uninit_joy();
@@ -3565,13 +4200,53 @@ handle_open(GApplication *application,
     common_gtk_main(application, user_data);
 }
 
+#ifdef AGG2D_USE_VECTORFONTS
+
+static std::string FindFontFile(const char* fontName, bool bold)
+{
+	std::string fontFile;
+	FcPattern* pat = FcNameParse((const FcChar8*)fontName);
+	if(bold)
+		FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_BOLD);
+	FcConfigSubstitute(fontConfig, pat, FcMatchPattern);
+	FcDefaultSubstitute(pat);
+	
+	// find the font
+	FcResult res;
+	FcPattern* font = FcFontMatch(fontConfig, pat, &res);
+	if (font)
+	{
+		FcChar8* file = NULL;
+		if (FcPatternGetString(font, FC_FILE, 0, &file) == FcResultMatch)
+		{
+			// save the file to another std::string
+			fontFile = (char*)file;
+		}
+		FcPatternDestroy(font);
+	}
+	FcPatternDestroy(pat);
+	return fontFile;
+}
+
+#endif
+
 int main (int argc, char *argv[])
 {
   configured_features my_config;
 
+#ifdef AGG2D_USE_VECTORFONTS
+  fontConfig = FcInitLoadConfigAndFonts();
+  vectorFontFile = FindFontFile("mono", true);
+  if(!vectorFontFile.size())
+    vectorFontFile = FindFontFile("sans", true);
+#endif
   // The global menu screws up the window size...
   unsetenv("UBUNTU_MENUPROXY");
 
+  g_set_prgname("org.desmume.DeSmuME");
+
+  // this must be called as early as possible
+  NDS_Init();
 
   my_config.parse(argc, argv);
   init_configured_features( &my_config);
@@ -3603,4 +4278,169 @@ int main (int argc, char *argv[])
   int ret = g_application_run(G_APPLICATION(app), argc, argv);
   Teardown();
   return ret;
+}
+
+Gtk3GPUEventHandler::Gtk3GPUEventHandler()
+{
+	_colorFormatPending = NDSColorFormat_BGR666_Rev;
+	_widthPending       = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	_heightPending      = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+	_pageCountPending   = GTK3_FRAMEBUFFER_PAGE_COUNT;
+	
+	_didColorFormatChange = true;
+	_didWidthChange       = true;
+	_didHeightChange      = true;
+	_didPageCountChange   = true;
+	
+	_latestBufferIndex = 0;
+	
+	_mutexApplyGPUSettings = slock_new();
+	_mutexVideoFetch = slock_new();
+	
+	for (size_t i = 0; i < GTK3_FRAMEBUFFER_PAGE_COUNT; i++)
+	{
+		_mutexFramebufferPage[i] = slock_new();
+	}
+}
+
+Gtk3GPUEventHandler::~Gtk3GPUEventHandler()
+{
+	slock_free(this->_mutexApplyGPUSettings);
+	slock_free(this->_mutexVideoFetch);
+	
+	for (size_t i = 0; i < GTK3_FRAMEBUFFER_PAGE_COUNT; i++)
+	{
+		slock_free(this->_mutexFramebufferPage[i]);
+	}
+}
+
+void Gtk3GPUEventHandler::SetFramebufferDimensions(size_t w, size_t h)
+{
+	if (w < GPU_FRAMEBUFFER_NATIVE_WIDTH)
+	{
+		w = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	}
+	
+	if (h < GPU_FRAMEBUFFER_NATIVE_HEIGHT)
+	{
+		h = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+	}
+	
+	slock_lock(this->_mutexApplyGPUSettings);
+	
+	const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
+	this->_didWidthChange  = (w != dispInfo.customWidth);
+	this->_didHeightChange = (h != dispInfo.customHeight);
+	this->_widthPending  = w;
+	this->_heightPending = h;
+	
+	slock_unlock(this->_mutexApplyGPUSettings);
+}
+
+void Gtk3GPUEventHandler::GetFramebufferDimensions(size_t &outWidth, size_t &outHeight)
+{
+	outWidth  = this->_widthPending;
+	outHeight = this->_heightPending;
+}
+
+void Gtk3GPUEventHandler::SetColorFormat(NDSColorFormat colorFormat)
+{
+	slock_lock(this->_mutexApplyGPUSettings);
+	const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
+	this->_didColorFormatChange = (colorFormat != dispInfo.colorFormat);
+	this->_colorFormatPending = colorFormat;
+	slock_unlock(this->_mutexApplyGPUSettings);
+}
+
+NDSColorFormat Gtk3GPUEventHandler::GetColorFormat()
+{
+	return this->_colorFormatPending;
+}
+
+void Gtk3GPUEventHandler::VideoFetchLock()
+{
+	slock_lock(this->_mutexVideoFetch);
+}
+
+void Gtk3GPUEventHandler::VideoFetchUnlock()
+{
+	slock_unlock(this->_mutexVideoFetch);
+}
+
+void Gtk3GPUEventHandler::DidFrameEnd(bool isFrameSkipped, const NDSDisplayInfo &latestDisplayInfo)
+{
+	if (isFrameSkipped)
+	{
+		return;
+	}
+	
+	this->_latestBufferIndex = latestDisplayInfo.bufferIndex;
+	
+	slock_lock(this->_mutexFramebufferPage[this->_latestBufferIndex]);
+	
+	// TODO: Video file writes only work on fixed 16-bit buffers at the native-size only.
+	// This currently does not work on custom-sized buffers or any 32-bit color format.
+	avout_x264.updateVideo(latestDisplayInfo.masterNativeBuffer16);
+	
+	this->VideoFetchLock();
+	if (latestDisplayInfo.colorFormat == NDSColorFormat_BGR555_Rev)
+	{
+		ColorspaceConvertBuffer555xTo8888Opaque<true, false, BESwapNone>( (u16 *)latestDisplayInfo.masterCustomBuffer, (u32 *)video->GetSrcBufferPtr(), latestDisplayInfo.customWidth * latestDisplayInfo.customHeight * 2);
+	}
+	else
+	{
+		ColorspaceConvertBuffer888xTo8888Opaque<true, false>( (u32 *)latestDisplayInfo.masterCustomBuffer, (u32 *)video->GetSrcBufferPtr(), latestDisplayInfo.customWidth * latestDisplayInfo.customHeight * 2);
+	}
+	this->VideoFetchUnlock();
+	
+	slock_unlock(this->_mutexFramebufferPage[this->_latestBufferIndex]);
+	
+	RedrawScreen();
+}
+
+void Gtk3GPUEventHandler::DidApplyGPUSettingsBegin()
+{
+	slock_lock(this->_mutexApplyGPUSettings);
+	
+	if (this->_didWidthChange || this->_didHeightChange || this->_didColorFormatChange || this->_didPageCountChange)
+	{
+		if (this->_didWidthChange || this->_didHeightChange)
+		{
+			for (size_t i = 0; i < GTK3_FRAMEBUFFER_PAGE_COUNT; i++)
+			{
+				slock_lock(this->_mutexFramebufferPage[i]);
+			}
+		}
+		
+		GPU->SetCustomFramebufferSize(this->_widthPending, this->_heightPending);
+		GPU->SetColorFormat(this->_colorFormatPending);
+		GPU->SetFramebufferPageCount(this->_pageCountPending);
+	}
+}
+
+void Gtk3GPUEventHandler::DidApplyGPUSettingsEnd()
+{
+	if (this->_didWidthChange || this->_didHeightChange || this->_didColorFormatChange || this->_didPageCountChange)
+	{
+		const NDSDisplayInfo &dispInfo = GPU->GetDisplayInfo();
+		
+		if (this->_didWidthChange || this->_didHeightChange)
+		{
+			video->SetSourceSize(dispInfo.customWidth, dispInfo.customHeight * 2);
+			
+			for (size_t i = 0; i < GTK3_FRAMEBUFFER_PAGE_COUNT; i++)
+			{
+				slock_unlock(this->_mutexFramebufferPage[i]);
+			}
+		}
+		
+		// Update all the change flags now that settings are applied.
+		// In theory, all these flags should get cleared.
+		this->_didWidthChange       = (this->_widthPending       != dispInfo.customWidth);
+		this->_didHeightChange      = (this->_heightPending      != dispInfo.customHeight);
+		this->_didColorFormatChange = (this->_colorFormatPending != dispInfo.colorFormat);
+		this->_didPageCountChange   = (this->_pageCountPending   != dispInfo.framebufferPageCount);
+	}
+	
+	slock_unlock(this->_mutexApplyGPUSettings);
 }

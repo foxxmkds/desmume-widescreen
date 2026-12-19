@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2012-2015 DeSmuME team
+	Copyright (C) 2012-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -21,8 +21,8 @@
 #include <CoreServices/CoreServices.h>
 #include <AudioUnit/AudioUnit.h>
 #include <AudioToolbox/AudioToolbox.h>
-#include <libkern/OSAtomic.h>
 
+#include "utilities.h"
 #include "ringbuffer.h"
 #include "audiosamplegenerator.h"
 
@@ -40,6 +40,7 @@ typedef CoreAudioInputDeviceInfo CoreAudioInputDeviceInfo;
 typedef void (*CoreAudioInputHardwareStateChangedCallback)(CoreAudioInputDeviceInfo *deviceInfo,
 														   const bool isHardwareEnabled,
 														   const bool isHardwareLocked,
+														   const bool isHardwareAuthorized,
 														   void *inParam1,
 														   void *inParam2);
 
@@ -48,7 +49,7 @@ typedef void (*CoreAudioInputHardwareGainChangedCallback)(float normalizedGain, 
 class CoreAudioInput : public AudioGenerator
 {
 private:
-	OSSpinLock *_spinlockAUHAL;
+	apple_unfairlock_t _unfairlockAUHAL;
 	
 	CoreAudioInputHardwareStateChangedCallback _hwStateChangedCallbackFunc;
 	void *_hwStateChangedCallbackParam1;
@@ -75,6 +76,7 @@ private:
 	CoreAudioInputDeviceInfo _hwDeviceInfo;
 	bool _isHardwareEnabled;
 	bool _isHardwareLocked;
+	bool _isHardwareAuthorized;
 	
 	OSStatus InitInputAUHAL(UInt32 deviceID);
 	
@@ -93,6 +95,8 @@ public:
 	
 	bool IsHardwareEnabled() const;
 	bool IsHardwareLocked() const;
+	bool IsHardwareAuthorized() const;
+	void SetHardwareAuthorized(bool isAuthorized);
 	bool GetPauseState() const;
 	void SetPauseState(bool pauseState);
 	float GetNormalizedGain() const;
@@ -105,31 +109,6 @@ public:
 	
 	virtual size_t resetSamples();
 	virtual uint8_t generateSample();
-};
-
-class CoreAudioOutput
-{
-private:
-	AudioUnit _au;
-	RingBuffer *_buffer;
-	OSSpinLock *_spinlockAU;
-	float _volume;
-	
-public:
-	CoreAudioOutput(size_t bufferSamples, size_t sampleSize);
-	~CoreAudioOutput();
-	
-	void start();
-	void stop();
-	void writeToBuffer(const void *buffer, size_t numberSampleFrames);
-	void clearBuffer();
-	size_t getAvailableSamples() const;
-	void mute();
-	void unmute();
-	void pause();
-	void unpause();
-	float getVolume() const;
-	void setVolume(float vol);
 };
 
 OSStatus CoreAudioInputCaptureCallback(void *inRefCon,
@@ -164,16 +143,10 @@ void CoreAudioInputAUHALChanged(void *inRefCon,
 								AudioUnitScope inScope,
 								AudioUnitElement inElement);
 
-OSStatus CoreAudioOutputRenderCallback(void *inRefCon,
-									   AudioUnitRenderActionFlags *ioActionFlags,
-									   const AudioTimeStamp *inTimeStamp,
-									   UInt32 inBusNumber,
-									   UInt32 inNumberFrames,
-									   AudioBufferList *ioData);
-
 void CoreAudioInputDefaultHardwareStateChangedCallback(CoreAudioInputDeviceInfo *deviceInfo,
 													   const bool isHardwareEnabled,
 													   const bool isHardwareLocked,
+													   const bool isHardwareAuthorized,
 													   void *inParam1,
 													   void *inParam2);
 

@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2007 Tim Seidel
     Copyright (C) 2014 pleonex
-    Copyright (C) 2008-2018 DeSmuME team
+    Copyright (C) 2008-2025 DeSmuME team
 
     This file is part of DeSmuME
 
@@ -29,7 +29,12 @@
 #include <deque>
 #include <string>
 #include <vector>
-#include "emufile.h"
+
+#if defined(__cplusplus) && (__cplusplus < 201103L)
+	#define DESMUME_ENUM(type,name) enum name
+#else
+	#define DESMUME_ENUM(type,name) enum name : type
+#endif
 
 #define		REG_WIFI_ID					0x000
 #define     REG_WIFI_MODE       		0x004
@@ -206,11 +211,12 @@
 
 class WifiHandler;
 class Task;
+class EMUFILE;
 struct slock;
 typedef slock slock_t;
 
 // RF2958 Register Addresses
-enum RegAddrRF2958
+DESMUME_ENUM(s32, RegAddrRF2958)
 {
 	REG_RF2958_CFG1			= 0,
 	REG_RF2958_IPLL1		= 1,
@@ -449,23 +455,23 @@ typedef union
 	struct
 	{
 #ifndef MSB_FIRST
-		u8 KV_DEF1:4;
-		u8 CT_DEF1:4;
+		u32 KV_DEF1:4;
+		u32 CT_DEF1:4;
 		
-		u16 DN1:9;
-		u16 reserved:1;
-		u16 :6;
+		u32 DN1:9;
+		u32 reserved:1;
+		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 #else
-		u8 CT_DEF1:4;
-		u8 KV_DEF1:4;
+		u32 CT_DEF1:4;
+		u32 KV_DEF1:4;
 		
-		u16 :6;
-		u16 reserved:1;
-		u16 DN1:9;
+		u32 :6;
+		u32 reserved:1;
+		u32 DN1:9;
 		
-		u8 :8;
+		u32 :8;
 #endif
 	};
 } RFREG_IFPLL3;
@@ -523,17 +529,17 @@ typedef union
 	struct
 	{
 #ifndef MSB_FIRST
-		u16 NUM2:6;
-		u16 N2:12;
-		u16 :6;
+		u32 NUM2:6;
+		u32 N2:12;
+		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 #else
-		u16 :6;
-		u16 N2:12;
-		u16 NUM2:6;
+		u32 :6;
+		u32 N2:12;
+		u32 NUM2:6;
 		
-		u8 :8;
+		u32 :8;
 #endif
 	};
 } RFREG_RFPLL2;
@@ -548,12 +554,12 @@ typedef union
 		u32 NUM2:18;
 		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 #else
 		u32 :6;
 		u32 NUM2:18;
 		
-		u8 :8;
+		u32 :8;
 #endif
 	};
 } RFREG_RFPLL3;
@@ -565,23 +571,23 @@ typedef union
 	struct
 	{
 #ifndef MSB_FIRST
-		u8 KV_DEF:4;
-		u8 CT_DEF:4;
+		u32 KV_DEF:4;
+		u32 CT_DEF:4;
 		
-		u16 DN:9;
-		u16 reserved:1;
-		u16 :6;
+		u32 DN:9;
+		u32 reserved:1;
+		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 #else
-		u8 CT_DEF:4;
-		u8 KV_DEF:4;
+		u32 CT_DEF:4;
+		u32 KV_DEF:4;
 		
-		u16 :6;
-		u16 reserved:1;
-		u16 DN:9;
+		u32 :6;
+		u32 reserved:1;
+		u32 DN:9;
 		
-		u8 :8;
+		u32 :8;
 #endif
 	};
 } RFREG_RFPLL4;
@@ -593,23 +599,23 @@ typedef union
 	struct
 	{
 #ifndef MSB_FIRST
-		u8 LD_WINDOW:3;
-		u8 M_CT_VALUE:5;
+		u32 LD_WINDOW:3;
+		u32 M_CT_VALUE:5;
 		
-		u16 TLOCK:5;
-		u16 TVCO:5;
-		u16 :6;
+		u32 TLOCK:5;
+		u32 TVCO:5;
+		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 #else
-		u8 M_CT_VALUE:5;
-		u8 LD_WINDOW:3;
+		u32 M_CT_VALUE:5;
+		u32 LD_WINDOW:3;
 		
-		u16 :6;
-		u16 TVCO:5;
-		u16 TLOCK:5;
+		u32 :6;
+		u32 TVCO:5;
+		u32 TLOCK:5;
 		
-		u8 :8;
+		u32 :8;
 #endif
 	};
 } RFREG_CAL1;
@@ -631,7 +637,7 @@ typedef union
 		u32 RXDCFBBYPS:1;
 		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 	};
 } RFREG_TXRX1;
 
@@ -647,7 +653,7 @@ typedef union
 		u32 MID_BIAS:3;
 		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 	};
 } RFREG_PCNT1;
 
@@ -662,7 +668,7 @@ typedef union
 		u32 MAX_POWER:6;
 		u32 :6;
 		
-		u8 :8;
+		u32 :8;
 	};
 } RFREG_PCNT2;
 
@@ -697,10 +703,10 @@ typedef union
 // https://pdf1.alldatasheet.com/datasheet-pdf/view/116332/RFMD/RF2958/+0154WWVOELEbTptEC.+/datasheet.pdf
 //
 // Note that all the registers are 18 bits in length. However, for the sake of compatibility,
-// we pad out each registers to 32 bits.
+// we pad out each register to 32 bits.
 
 #include "PACKED.h"
-typedef union
+typedef union __PACKED
 {
 	RFREG_RF2958 reg[32];
 	
@@ -753,7 +759,7 @@ typedef struct
 	u8    data[105];
 } bb_t;
 
-enum WifiRFStatus
+DESMUME_ENUM(s32, WifiRFStatus)
 {
 	WifiRFStatus0_Initial			= 0,
 	WifiRFStatus1_TXComplete		= 1,
@@ -767,7 +773,7 @@ enum WifiRFStatus
 	WifiRFStatus9_Idle				= 9
 };
 
-enum WifiIRQ
+DESMUME_ENUM(s32, WifiIRQ)
 {
 	WifiIRQ00_RXComplete			= 0,
 	WifiIRQ01_TXComplete			= 1,
@@ -787,14 +793,14 @@ enum WifiIRQ
 	WifiIRQ15_TimeslotPreBeacon		= 15
 };
 
-enum EAPStatus
+DESMUME_ENUM(s32, EAPStatus)
 {
 	APStatus_Disconnected = 0,
 	APStatus_Authenticated,
 	APStatus_Associated
 };
 
-enum WifiTXLocIndex
+DESMUME_ENUM(s32, WifiTXLocIndex)
 {
 	WifiTXLocIndex_LOC1		= 0,
 	WifiTXLocIndex_CMD		= 1,
@@ -804,7 +810,7 @@ enum WifiTXLocIndex
 	WifiTXLocIndex_CMDREPLY	= 5
 };
 
-enum WifiStageID
+DESMUME_ENUM(s32, WifiStageID)
 {
 	WifiStageID_PreambleDone			= 0,
 	WifiStageID_TransmitDone			= 1,
@@ -813,14 +819,14 @@ enum WifiStageID
 	WifiStageID_CmdReplyTransferDone	= 4
 };
 
-enum WifiEmulationLevel
+DESMUME_ENUM(s32, WifiEmulationLevel)
 {
 	WifiEmulationLevel_Off = 0,
 	WifiEmulationLevel_Normal = 10000,
 	WifiEmulationLevel_Compatibility = 65535
 };
 
-enum WifiCommInterfaceID
+DESMUME_ENUM(s32, WifiCommInterfaceID)
 {
 	WifiCommInterfaceID_AdHoc = 0,
 	WifiCommInterfaceID_Infrastructure = 1
@@ -2338,7 +2344,7 @@ typedef u16 IOREG_W_POWERACK;						// 0x48082D0
 // WIFI_IOREG_MAP: the buildin mac (arm7 addressrange: 0x04800000-0x04FFFFFF )
 // http://www.akkit.org/info/dswifi.htm#WifiIOMap
 #include "PACKED.h"
-typedef struct
+typedef struct __PACKED
 {
 	IOREG_W_ID					ID;					// 0x4808000
 	IOREG_W_PADDING				pad_002;			// 0x4808002
@@ -2773,9 +2779,11 @@ typedef struct
 
 typedef struct
 {
-	IOREG_W_TXBUF_LOCATION *txLocation;
-	size_t emuPacketLength;
-	size_t remainingBytes;
+	//do not do this. it will break savestates (pointer sizes may vary, and what sense does it make to save them anyway).
+	//if this is needed later once somebody makes wifi work later, use some integer to ID the packet kind and look up the correct TXBUF from that
+	//IOREG_W_TXBUF_LOCATION *txLocation;
+	u32 emuPacketLength;
+	u32 remainingBytes;
 } TXPacketInfo;
 
 typedef struct
@@ -2785,7 +2793,7 @@ typedef struct
 	bb_t bb;
 	u8 RAM[0x2000];
 	
-	WifiTXLocIndex txCurrentSlot;
+	s32 txCurrentSlot; // Possible values are declared in WifiTXLocIndex.
 	TXPacketInfo txPacketInfo[6];
 	u32 cmdCount_u32;
 	u64 usecCounter;
@@ -2820,14 +2828,14 @@ typedef struct
 } DesmumeFrameHeader;				// Should total 16 bytes
 
 // IEEE 802.11 Frame Information
-enum WifiFrameType
+DESMUME_ENUM(s32, WifiFrameType)
 {
 	WifiFrameType_Management = 0,
 	WifiFrameType_Control = 1,
 	WifiFrameType_Data = 2
 };
 
-enum WifiFrameManagementSubtype
+DESMUME_ENUM(s32, WifiFrameManagementSubtype)
 {
 	WifiFrameManagementSubtype_AssociationRequest		= 0x00,
 	WifiFrameManagementSubtype_AssociationResponse		= 0x01,
@@ -2847,7 +2855,7 @@ enum WifiFrameManagementSubtype
 	WifiFrameManagementSubtype_RESERVED0F				= 0x0F
 };
 
-enum WifiFrameControlSubtype
+DESMUME_ENUM(s32, WifiFrameControlSubtype)
 {
 	WifiFrameControlSubtype_RESERVED00		= 0x00,
 	WifiFrameControlSubtype_RESERVED01		= 0x01,
@@ -2867,7 +2875,7 @@ enum WifiFrameControlSubtype
 	WifiFrameControlSubtype_EndAck			= 0x0F
 };
 
-enum WifiFrameDataSubtype
+DESMUME_ENUM(s32, WifiFrameDataSubtype)
 {
 	WifiFrameDataSubtype_Data			= 0x00,
 	WifiFrameDataSubtype_DataAck		= 0x01,
@@ -2887,7 +2895,7 @@ enum WifiFrameDataSubtype
 	WifiFrameDataSubtype_RESERVED0F		= 0x0F
 };
 
-enum WifiFCFromToState
+DESMUME_ENUM(s32, WifiFCFromToState)
 {
 	WifiFCFromToState_STA2STA			= 0x0,
 	WifiFCFromToState_STA2DS			= 0x1,
@@ -3222,6 +3230,8 @@ typedef struct _FW_WFCProfile
 class ClientPCapInterface
 {
 public:
+	virtual ~ClientPCapInterface() {}
+	
 	virtual int findalldevs(void **alldevs, char *errbuf) = 0;
 	virtual void freealldevs(void *alldevs) = 0;
 	virtual void* open(const char *source, int snaplen, int flags, int readtimeout, char *errbuf) = 0;
@@ -3238,6 +3248,8 @@ private:
 	void __CopyErrorString(char *errbuf);
 	
 public:
+	virtual ~DummyPCapInterface() {}
+	
 	virtual int findalldevs(void **alldevs, char *errbuf);
 	virtual void freealldevs(void *alldevs);
 	virtual void* open(const char *source, int snaplen, int flags, int readtimeout, char *errbuf);
@@ -3253,6 +3265,8 @@ public:
 class POSIXPCapInterface : public ClientPCapInterface
 {
 public:
+	virtual ~POSIXPCapInterface() {}
+	
 	virtual int findalldevs(void **alldevs, char *errbuf);
 	virtual void freealldevs(void *alldevs);
 	virtual void* open(const char *source, int snaplen, int flags, int readtimeout, char *errbuf);
@@ -3278,7 +3292,7 @@ protected:
 	
 public:
 	WifiCommInterface();
-	~WifiCommInterface();
+	virtual ~WifiCommInterface();
 	
 	virtual bool Start(WifiHandler *currentWifiHandler) = 0;
 	virtual void Stop() = 0;
@@ -3294,7 +3308,7 @@ protected:
 	
 public:
 	AdhocCommInterface();
-	~AdhocCommInterface();
+	virtual ~AdhocCommInterface();
 	
 	int _RXPacketGetFromSocket(RXRawPacketData &rawPacket);
 	

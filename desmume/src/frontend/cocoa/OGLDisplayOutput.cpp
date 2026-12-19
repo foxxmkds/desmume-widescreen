@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2014-2017 DeSmuME team
+	Copyright (C) 2014-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -24,20 +24,28 @@
 
 #include <sstream>
 
+#ifndef GL_R8
+	#define GL_R8 0x8229
+#endif
+
+#ifndef GL_R16UI
+	#define GL_R16UI 0x8234
+#endif
+
 
 // VERTEX SHADER FOR HUD OUTPUT
 static const char *HUDOutputVertShader_100 = {"\
-	ATTRIBUTE vec2 inPosition; \n\
-	ATTRIBUTE vec4 inColor; \n\
-	ATTRIBUTE vec2 inTexCoord0; \n\
+	IN_VTX_POSITION vec2 inPosition; \n\
+	IN_VTX_COLOR vec4 inColor; \n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0; \n\
 	\n\
 	uniform vec2 viewSize; \n\
 	uniform float scalar; \n\
 	uniform float angleDegrees; \n\
 	uniform bool renderFlipped; \n\
 	\n\
-	VARYING vec4 vtxColor; \n\
-	VARYING vec2 texCoord[1]; \n\
+	OUT_VARYING vec4 vtxColor; \n\
+	OUT_VARYING vec2 texCoord; \n\
 	\n\
 	void main() \n\
 	{ \n\
@@ -53,7 +61,7 @@ static const char *HUDOutputVertShader_100 = {"\
 								vec2(   0.0, scalar)); \n\
 		\n\
 		vtxColor = inColor; \n\
-		texCoord[0] = inTexCoord0; \n\
+		texCoord = inTexCoord0; \n\
 		gl_Position = vec4(projection * rotation * scale * inPosition, 0.0, 1.0);\n\
 		\n\
 		if (renderFlipped)\n\
@@ -65,27 +73,27 @@ static const char *HUDOutputVertShader_100 = {"\
 
 // FRAGMENT SHADER FOR HUD OUTPUT
 static const char *HUDOutputFragShader_110 = {"\
-	VARYING vec4 vtxColor;\n\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec4 vtxColor;\n\
+	IN_VARYING vec2 texCoord;\n\
 	uniform sampler2D tex;\n\
 	\n\
 	void main()\n\
 	{\n\
-		OUT_FRAG_COLOR = SAMPLE4_TEX_2D(tex, texCoord[0]) * vtxColor;\n\
+		FRAG_COLOR_VAR = SAMPLE4_TEX_2D(tex, texCoord) * vtxColor;\n\
 	}\n\
 "};
 
 // VERTEX SHADER FOR DISPLAY OUTPUT
 static const char *Sample1x1OutputVertShader_100 = {"\
-	ATTRIBUTE vec2 inPosition; \n\
-	ATTRIBUTE vec2 inTexCoord0; \n\
+	IN_VTX_POSITION vec2 inPosition; \n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0; \n\
 	\n\
 	uniform vec2 viewSize; \n\
 	uniform float scalar; \n\
 	uniform float angleDegrees; \n\
 	uniform bool renderFlipped; \n\
 	\n\
-	VARYING vec2 texCoord[1]; \n\
+	OUT_VARYING vec2 texCoord[1]; \n\
 	\n\
 	void main() \n\
 	{ \n\
@@ -117,15 +125,15 @@ static const char *BicubicSample4x4Output_VertShader_110 = {"\
 	//                       04|03|02|11\n\
 	//                       15|14|13|12\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
 	\n\
 	uniform vec2 viewSize; \n\
 	uniform float scalar; \n\
 	uniform float angleDegrees; \n\
 	uniform bool renderFlipped; \n\
 	\n\
-	VARYING vec2 texCoord[16];\n\
+	OUT_VARYING vec2 texCoord[16];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -179,15 +187,15 @@ static const char *BicubicSample5x5Output_VertShader_110 = {"\
 	//                       17|04|03|02|11\n\
 	//                       16|15|14|13|12\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
 	\n\
 	uniform vec2 viewSize; \n\
 	uniform float scalar; \n\
 	uniform float angleDegrees; \n\
 	uniform bool renderFlipped; \n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	OUT_VARYING vec2 texCoord[25];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -252,15 +260,15 @@ static const char *BicubicSample6x6Output_VertShader_110 = {"\
 	//                      16|15|14|13|12|29\n\
 	//                      35|34|33|32|31|30\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
 	\n\
 	uniform vec2 viewSize; \n\
 	uniform float scalar; \n\
 	uniform float angleDegrees; \n\
 	uniform bool renderFlipped; \n\
 	\n\
-	VARYING vec2 texCoord[36];\n\
+	OUT_VARYING vec2 texCoord[36];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -330,14 +338,14 @@ static const char *BicubicSample6x6Output_VertShader_110 = {"\
 
 // FRAGMENT SHADER FOR DISPLAY OUTPUT
 static const char *PassthroughOutputFragShader_110 = {"\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec2 texCoord[1];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
 	void main()\n\
 	{\n\
-		OUT_FRAG_COLOR.rgb = SAMPLE3_TEX_RECT(tex, texCoord[0]) * backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = SAMPLE3_TEX_RECT(tex, texCoord[0]) * backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
@@ -353,9 +361,9 @@ static const char *Sample1x1_VertShader_110 = {"\
 	//                       17|04|03|02|11\n\
 	//                       16|15|14|13|12\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
-	VARYING vec2 texCoord[1];\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+	OUT_VARYING vec2 texCoord[1];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -364,14 +372,18 @@ static const char *Sample1x1_VertShader_110 = {"\
 	}\n\
 "};
 
+// For the sake of completeness, we need a 2x2 version of this vertex
+// shader just in case a future fragment shader needs it. Therefore,
+// silencing the unused variable warning is justified here.
+SILENCE_WARNING_UNUSED_VARIABLE_BEGIN
 static const char *Sample2x2_VertShader_110 = {"\
 	//---------------------------------------\n\
 	// Input Pixel Mapping:  00|01\n\
 	//                       03|02\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
-	VARYING vec2 texCoord[4];\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+	OUT_VARYING vec2 texCoord[4];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -383,6 +395,7 @@ static const char *Sample2x2_VertShader_110 = {"\
 		gl_Position = vec4(inPosition, 0.0, 1.0);\n\
 	}\n\
 "};
+SILENCE_WARNING_UNUSED_VARIABLE_END
 
 static const char *Sample3x3_VertShader_110 = {"\
 	//---------------------------------------\n\
@@ -390,9 +403,9 @@ static const char *Sample3x3_VertShader_110 = {"\
 	//                       05|00|01\n\
 	//                       04|03|02\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
-	VARYING vec2 texCoord[9];\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+	OUT_VARYING vec2 texCoord[9];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -419,9 +432,9 @@ static const char *Sample4x4_VertShader_110 = {"\
 	//                       04|03|02|11\n\
 	//                       15|14|13|12\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
-	VARYING vec2 texCoord[16];\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+	OUT_VARYING vec2 texCoord[16];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -457,9 +470,9 @@ static const char *Sample5x5_VertShader_110 = {"\
 	//                       17|04|03|02|11\n\
 	//                       16|15|14|13|12\n\
 	\n\
-	ATTRIBUTE vec2 inPosition;\n\
-	ATTRIBUTE vec2 inTexCoord0;\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VTX_POSITION vec2 inPosition;\n\
+	IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+	OUT_VARYING vec2 texCoord[25];\n\
 	\n\
 	void main()\n\
 	{\n\
@@ -499,19 +512,108 @@ static const char *Sample5x5_VertShader_110 = {"\
 
 // FRAGMENT SHADER PASSTHROUGH FOR FILTERS
 static const char *PassthroughFragShader_110 = {"\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec2 texCoord[1];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	void main()\n\
 	{\n\
-		OUT_FRAG_COLOR.rgb = SAMPLE3_TEX_RECT(tex, texCoord[0]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = SAMPLE3_TEX_RECT(tex, texCoord[0]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
+"};
+
+// Vertex shader for framebuffer fetch
+static const char *FramebufferFetch_VS = {"\
+IN_VTX_POSITION vec2 inPosition;\n\
+IN_VTX_TEXCOORD0 vec2 inTexCoord0;\n\
+OUT_VARYING vec2 texCoord;\n\
+OUT_VARYING vec2 mbLookup;\n\
+\n\
+void main()\n\
+{\n\
+	texCoord = inTexCoord0;\n\
+	mbLookup = vec2(inTexCoord0.y, 0.5);\n\
+	gl_Position = vec4(inPosition, 0.0, 1.0);\n\
+}\n\
+"};
+
+// Fragment shader for framebuffer fetch
+static const char *FramebufferFetch555_FS = {"\
+IN_VARYING vec2 texCoord;\n\
+IN_VARYING vec2 mbLookup;\n\
+\n\
+uniform usampler2DRect texVideo;\n\
+\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+uniform sampler2DRect texMasterBrightnessMode;\n\
+uniform sampler2DRect texMasterBrightnessIntensity;\n\
+#endif\n\
+\n\
+void main()\n\
+{\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+	int mbMode        = int( (SAMPLE4_TEX_RECT(texMasterBrightnessMode, mbLookup).r * 255.0) + 0.5 );\n\
+	float mbIntensity = SAMPLE4_TEX_RECT(texMasterBrightnessIntensity, mbLookup).r * 255.0 / 16.0;\n\
+#endif\n\
+	uint color555 = SAMPLE4_TEX_RECT(texVideo, texCoord).r;\n\
+	vec4 videoColorOut = vec4( float(color555 & 31u) / 31.0, float((color555 >> 5u) & 31u) / 31.0, float((color555 >> 10u) & 31u) / 31.0, 1.0 );\n\
+	\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+	if (mbMode == 1)\n\
+	{\n\
+		videoColorOut.rgb = videoColorOut.rgb + ((1.0 - videoColorOut.rgb) * mbIntensity);\n\
+	}\n\
+	else if (mbMode == 2)\n\
+	{\n\
+		videoColorOut.rgb = videoColorOut.rgb - (videoColorOut.rgb * mbIntensity);\n\
+	}\n\
+#endif\n\
+	\n\
+	FRAG_COLOR_VAR = videoColorOut;\n\
+}\n\
+"};
+
+static const char *FramebufferFetch_FS = {"\
+IN_VARYING vec2 texCoord;\n\
+IN_VARYING vec2 mbLookup;\n\
+\n\
+uniform sampler2DRect texVideo;\n\
+\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+uniform sampler2DRect texMasterBrightnessMode;\n\
+uniform sampler2DRect texMasterBrightnessIntensity;\n\
+#endif\n\
+\n\
+void main()\n\
+{\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+	int mbMode        = int( (SAMPLE4_TEX_RECT(texMasterBrightnessMode, mbLookup).r * 255.0) + 0.5 );\n\
+	float mbIntensity = SAMPLE4_TEX_RECT(texMasterBrightnessIntensity, mbLookup).r * 255.0 / 16.0;\n\
+#endif\n\
+	vec4 videoColorOut = SAMPLE4_TEX_RECT(texVideo, texCoord);\n\
+	videoColorOut.a = 1.0;\n\
+#ifdef CONVERT_COLOR_RGB666\n\
+	videoColorOut.rgb  = floor((videoColorOut.rgb * 255.0) + 0.5) / 63.0;\n\
+#endif\n\
+	\n\
+#ifdef APPLY_MASTER_BRIGHTNESS\n\
+	if (mbMode == 1)\n\
+	{\n\
+		videoColorOut.rgb = videoColorOut.rgb + ((1.0 - videoColorOut.rgb) * mbIntensity);\n\
+	}\n\
+	else if (mbMode == 2)\n\
+	{\n\
+		videoColorOut.rgb = videoColorOut.rgb - (videoColorOut.rgb * mbIntensity);\n\
+	}\n\
+#endif\n\
+	\n\
+	FRAG_COLOR_VAR = videoColorOut;\n\
+}\n\
 "};
 
 // FRAGMENT SHADER FOR DEPOSTERIZATION
 static const char *FilterDeposterizeFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	vec3 InterpLTE(vec3 pixA, vec3 pixB, vec3 threshold)\n\
@@ -559,7 +661,7 @@ static const char *FilterDeposterizeFragShader_110 = {"\
 		blend[7] = InterpLTE(src[0], src[7], threshold);\n\
 		blend[8] = InterpLTE(src[0], src[8], threshold);\n\
 		\n\
-		OUT_FRAG_COLOR.rgb =	mix(\n\
+		FRAG_COLOR_VAR.rgb =	mix(\n\
 									mix(\n\
 										mix(\n\
 											mix(blend[0], blend[5], weight[0]), mix(blend[0], blend[1], weight[0]),\n\
@@ -577,12 +679,12 @@ static const char *FilterDeposterizeFragShader_110 = {"\
 										0.50),\n\
 									0.50),\n\
 								0.25);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *FilterBicubicBSplineFragShader_110 = {"\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
@@ -610,7 +712,7 @@ static const char *FilterBicubicBSplineFragShader_110 = {"\
 		wx /= dot(wx, vec4(1.0));\n\
 		wy /= dot(wy, vec4(1.0));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 7]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 8]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 9]) * wx.a) * wy.r\n\
@@ -626,13 +728,13 @@ static const char *FilterBicubicBSplineFragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[14]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[13]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[12]) * wx.a) * wy.a;\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *FilterBicubicBSplineFastFragShader_110 = {"\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec2 texCoord[1];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
@@ -652,17 +754,17 @@ static const char *FilterBicubicBSplineFastFragShader_110 = {"\
 		vec2 t0 = texCenterPosition - 1.0 + (w1 / s0);\n\
 		vec2 t1 = texCenterPosition + 1.0 + (w3 / s1);\n\
 		\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t0.y)) * s0.x +\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t0.y)) * s0.x +\n\
 							   SAMPLE3_TEX_RECT(tex, vec2(t1.x, t0.y)) * s1.x) * s0.y +\n\
 							  (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t1.y)) * s0.x +\n\
 							   SAMPLE3_TEX_RECT(tex, vec2(t1.x, t1.y)) * s1.x) * s1.y;\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *FilterBicubicMitchellNetravaliFragShader_110 = {"\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
@@ -690,7 +792,7 @@ static const char *FilterBicubicMitchellNetravaliFragShader_110 = {"\
 		wx /= dot(wx, vec4(1.0));\n\
 		wy /= dot(wy, vec4(1.0));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 7]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 8]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 9]) * wx.a) * wy.r\n\
@@ -706,13 +808,13 @@ static const char *FilterBicubicMitchellNetravaliFragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[14]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[13]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[12]) * wx.a) * wy.a;\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *FilterBicubicMitchellNetravaliFastFragShader_110 = {"\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec2 texCoord[1];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
@@ -732,12 +834,12 @@ static const char *FilterBicubicMitchellNetravaliFastFragShader_110 = {"\
 		vec2 t0 = texCenterPosition - 1.0 + (w1 / s0);\n\
 		vec2 t1 = texCenterPosition + 1.0 + (w3 / s1);\n\
 		\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t0.y)) * s0.x +\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t0.y)) * s0.x +\n\
 							   SAMPLE3_TEX_RECT(tex, vec2(t1.x, t0.y)) * s1.x) * s0.y +\n\
 							  (SAMPLE3_TEX_RECT(tex, vec2(t0.x, t1.y)) * s0.x +\n\
 							   SAMPLE3_TEX_RECT(tex, vec2(t1.x, t1.y)) * s1.x) * s1.y;\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
@@ -746,7 +848,7 @@ static const char *FilterLanczos2FragShader_110 = {"\
 	#define RADIUS 2.0\n\
 	#define FIX(c) max(abs(c), 1e-5)\n\
 	\n\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
 	\n\
@@ -772,7 +874,7 @@ static const char *FilterLanczos2FragShader_110 = {"\
 		wx /= dot(wx, vec4(1.0));\n\
 		wy /= dot(wy, vec4(1.0));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 6]) * wx.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 7]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 8]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 9]) * wx.a) * wy.r\n\
@@ -788,8 +890,8 @@ static const char *FilterLanczos2FragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[14]) * wx.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[13]) * wx.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[12]) * wx.a) * wy.a;\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
@@ -799,11 +901,11 @@ static const char *FilterLanczos3FragShader_110 = {"\
 	#define FIX(c) max(abs(c), 1e-5)\n\
 	\n\
 #if GPU_TIER >= SHADERSUPPORT_HIGH_TIER\n\
-	VARYING vec2 texCoord[36];\n\
+	IN_VARYING vec2 texCoord[36];\n\
 #elif GPU_TIER >= SHADERSUPPORT_MID_TIER\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 #else\n\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 #endif\n\
 	uniform sampler2DRect tex;\n\
 	uniform float backlightIntensity;\n\
@@ -839,7 +941,7 @@ static const char *FilterLanczos3FragShader_110 = {"\
 		wy2 /= sumY;\n\
 		\n\
 #if GPU_TIER >= SHADERSUPPORT_HIGH_TIER\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[20]) * wx1.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[20]) * wx1.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[21]) * wx2.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[22]) * wx1.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[23]) * wx2.g\n\
@@ -876,7 +978,7 @@ static const char *FilterLanczos3FragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[31]) * wx1.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[30]) * wx2.b) * wy2.b;\n\
 #elif GPU_TIER >= SHADERSUPPORT_MID_TIER\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[20]) * wx1.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[20]) * wx1.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[21]) * wx2.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[22]) * wx1.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[23]) * wx2.g\n\
@@ -913,7 +1015,7 @@ static const char *FilterLanczos3FragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 2.0, 3.0)) * wx1.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 3.0, 3.0)) * wx2.b) * wy2.b;\n\
 #else\n\
-		OUT_FRAG_COLOR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2(-2.0,-2.0)) * wx1.r\n\
+		FRAG_COLOR_VAR.rgb	= (SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2(-2.0,-2.0)) * wx1.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2(-1.0,-2.0)) * wx2.r\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 0.0,-2.0)) * wx1.g\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 1.0,-2.0)) * wx2.g\n\
@@ -950,13 +1052,13 @@ static const char *FilterLanczos3FragShader_110 = {"\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 2.0, 3.0)) * wx1.b\n\
 							+  SAMPLE3_TEX_RECT(tex, texCoord[ 0] + vec2( 3.0, 3.0)) * wx2.b) * wy2.b;\n\
 #endif\n\
-		OUT_FRAG_COLOR.rgb *= backlightIntensity;\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb *= backlightIntensity;\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *Scalar2xScanlineFragShader_110 = {"\
-	VARYING vec2 texCoord[1];\n\
+	IN_VARYING vec2 texCoord[1];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	//---------------------------------------\n\
@@ -970,12 +1072,12 @@ static const char *Scalar2xScanlineFragShader_110 = {"\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
 		float w = mix( mix(1.000, 0.875, f.x), mix(0.875, 0.750, f.x), f.y );\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(SAMPLE3_TEX_RECT(tex, texCoord[0]) * w, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(SAMPLE3_TEX_RECT(tex, texCoord[0]) * w, 1.0);\n\
 	}\n\
 "};
 
 static const char *Scalar2xEPXFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(vec3 color)\n\
@@ -1013,13 +1115,13 @@ static const char *Scalar2xEPXFragShader_110 = {"\
 		newFragColor[3] = (pixCompare && (v3 == v1)) ? src3 : src0;\n\
 		\n\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
-		OUT_FRAG_COLOR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *Scalar2xEPXPlusFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float dist(vec3 pixA, vec3 pixB)\n\
@@ -1050,13 +1152,13 @@ static const char *Scalar2xEPXPlusFragShader_110 = {"\
 		newFragColor[3] = ( dist(src1, src3) < min(dist(src5, src3), dist(src1, src7)) ) ? mix(src1, src3, 0.5) : src0;\n\
 		\n\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
-		OUT_FRAG_COLOR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *Scalar2xSaIFragShader_110 = {"\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	const vec3 dt = vec3(65536.0, 256.0, 1.0);\n\
@@ -1143,13 +1245,13 @@ static const char *Scalar2xSaIFragShader_110 = {"\
 		}\n\
 		\n\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
-		OUT_FRAG_COLOR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalarSuper2xSaIFragShader_110 = {"\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	const vec3 dt = vec3(65536.0, 256.0, 1.0);\n\
@@ -1230,13 +1332,13 @@ static const char *ScalarSuper2xSaIFragShader_110 = {"\
 		}\n\
 		\n\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
-		OUT_FRAG_COLOR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalarSuperEagle2xFragShader_110 = {"\
-	VARYING vec2 texCoord[16];\n\
+	IN_VARYING vec2 texCoord[16];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	const vec3 dt = vec3(65536.0, 256.0, 1.0);\n\
@@ -1341,13 +1443,13 @@ static const char *ScalarSuperEagle2xFragShader_110 = {"\
 		}\n\
 		\n\
 		vec2 f = step(0.5, fract(texCoord[0]));\n\
-		OUT_FRAG_COLOR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = mix( mix(newFragColor[0], newFragColor[1], f.x), mix(newFragColor[2], newFragColor[3], f.x), f.y );\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerLQ2xFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1422,13 +1524,13 @@ static const char *ScalerLQ2xFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerLQ2xSFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1494,13 +1596,13 @@ static const char *ScalerLQ2xSFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ2xFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1570,13 +1672,13 @@ static const char *ScalerHQ2xFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ2xSFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1642,13 +1744,13 @@ static const char *ScalerHQ2xSFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ3xFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1719,13 +1821,13 @@ static const char *ScalerHQ3xFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ3xSFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1793,13 +1895,13 @@ static const char *ScalerHQ3xSFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ4xFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1871,13 +1973,13 @@ static const char *ScalerHQ4xFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
 static const char *ScalerHQ4xSFragShader_110 = {"\
-	VARYING vec2 texCoord[9];\n\
+	IN_VARYING vec2 texCoord[9];\n\
 	uniform sampler2DRect tex;\n\
 	uniform sampler3D lut;\n\
 	\n\
@@ -1945,8 +2047,8 @@ static const char *ScalerHQ4xSFragShader_110 = {"\
 		dst[1] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.g)), step(7.0*30.95/255.0, p.g)), step(6.0*30.95/255.0, p.g)), step(5.0*30.95/255.0, p.g)), step(4.0*30.95/255.0, p.g)), step(3.0*30.95/255.0, p.g)), step(2.0*30.95/255.0, p.g)), step(1.0*30.95/255.0, p.g));\n\
 		dst[2] = mix(src[0], mix(src[1], mix(src[2], mix(src[3], mix(src[4], mix(src[5], mix(src[6], mix(src[7], src[8], step(8.0*30.95/255.0, p.b)), step(7.0*30.95/255.0, p.b)), step(6.0*30.95/255.0, p.b)), step(5.0*30.95/255.0, p.b)), step(4.0*30.95/255.0, p.b)), step(3.0*30.95/255.0, p.b)), step(2.0*30.95/255.0, p.b)), step(1.0*30.95/255.0, p.b));\n\
 		\n\
-		OUT_FRAG_COLOR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
-		OUT_FRAG_COLOR.a = 1.0;\n\
+		FRAG_COLOR_VAR.rgb = Lerp(w, dst[0], dst[1], dst[2]);\n\
+		FRAG_COLOR_VAR.a = 1.0;\n\
 	}\n\
 "};
 
@@ -1960,7 +2062,7 @@ static const char *Scaler2xBRZFragShader_110 = {"\
 	#define DOMINANT_DIRECTION_THRESHOLD 3.6\n\
 	#define M_PI 3.1415926535897932384626433832795\n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(const vec3 color)\n\
@@ -2200,38 +2302,54 @@ static const char *Scaler2xBRZFragShader_110 = {"\
 			bvec4 needBlend = notEqual( blendResult.zyxw, ivec4(BLEND_NONE) );\n\
 			bvec4 doLineBlend = greaterThanEqual( blendResult.zyxw, ivec4(BLEND_DOMINANT) );\n\
 			vec3 blendPix[4];\n\
+			blendPix[0] = newFragColor;\n\
+			blendPix[1] = newFragColor;\n\
+			blendPix[2] = newFragColor;\n\
+			blendPix[3] = newFragColor;\n\
 			\n\
-			haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
-			haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
-			doLineBlend[0] = (  doLineBlend[0] ||\n\
-							   !((blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-								 (blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-								 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
-			blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+			if (needBlend[0])\n\
+			{\n\
+				haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
+				haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
+				doLineBlend[0] = (  doLineBlend[0] ||\n\
+								   !(((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+									 ((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+									 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
+				blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+			}\n\
 			\n\
-			haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
-			haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
-			doLineBlend[1] = (  doLineBlend[1] ||\n\
-						  !((blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-							(blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-							(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
-			blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+			if (needBlend[1])\n\
+			{\n\
+				haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
+				haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
+				doLineBlend[1] = (  doLineBlend[1] ||\n\
+							  !(((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+								((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+								(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
+				blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+			}\n\
 			\n\
-			haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
-			haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
-			doLineBlend[2] = (  doLineBlend[2] ||\n\
-						  !((blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-							(blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-							(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
-			blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+			if (needBlend[2])\n\
+			{\n\
+				haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
+				haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
+				doLineBlend[2] = (  doLineBlend[2] ||\n\
+							  !(((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+								((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+								(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
+				blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+			}\n\
 			\n\
-			haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
-			haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
-			doLineBlend[3] = (  doLineBlend[3] ||\n\
-						  !((blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-							(blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-							(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
-			blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+			if (needBlend[3])\n\
+			{\n\
+				haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
+				haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
+				doLineBlend[3] = (  doLineBlend[3] ||\n\
+							  !(((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+								((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+								(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
+				blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+			}\n\
 			\n\
 			int i = int( dot(floor(fract(texCoord[0]) * 2.05), vec2(1.05, 2.05)) );\n\
 			\n\
@@ -2261,7 +2379,7 @@ static const char *Scaler2xBRZFragShader_110 = {"\
 			}\n\
 		}\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(newFragColor, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(newFragColor, 1.0);\n\
 	}\n\
 "};
 
@@ -2275,7 +2393,7 @@ static const char *Scaler3xBRZFragShader_110 = {"\
 	#define DOMINANT_DIRECTION_THRESHOLD 3.6\n\
 	#define M_PI 3.1415926535897932384626433832795\n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(const vec3 color)\n\
@@ -2323,9 +2441,9 @@ static const char *Scaler3xBRZFragShader_110 = {"\
 		bool haveShallowLine = (STEEP_DIRECTION_THRESHOLD * dist_01_04 <= dist_03_08) && (v0 != v4) && (v5 != v4);\n\
 		bool haveSteepLine   = (STEEP_DIRECTION_THRESHOLD * dist_03_08 <= dist_01_04) && (v0 != v8) && (v7 != v8);\n\
 		bool needBlend = (blend[2] != BLEND_NONE);\n\
-		bool doLineBlend = (  blend[2] >= BLEND_DOMINANT ||\n\
-					       !((blend[1] != BLEND_NONE && !IsPixEqual(k[0], k[4])) ||\n\
-					         (blend[3] != BLEND_NONE && !IsPixEqual(k[0], k[8])) ||\n\
+		bool doLineBlend = (  (blend[2] >= BLEND_DOMINANT) ||\n\
+					       !(((blend[1] != BLEND_NONE) && !IsPixEqual(k[0], k[4])) ||\n\
+					         ((blend[3] != BLEND_NONE) && !IsPixEqual(k[0], k[8])) ||\n\
 					         (IsPixEqual(k[4], k[3]) && IsPixEqual(k[3], k[2]) && IsPixEqual(k[2], k[1]) && IsPixEqual(k[1], k[8]) && !IsPixEqual(k[0], k[2])) ) );\n\
 		\n\
 		vec3 blendPix = ( DistYCbCr(k[0], k[1]) <= DistYCbCr(k[0], k[3]) ) ? k[1] : k[3];\n\
@@ -2529,38 +2647,54 @@ static const char *Scaler3xBRZFragShader_110 = {"\
 				bvec4 needBlend = notEqual( blendResult.zyxw, ivec4(BLEND_NONE) );\n\
 				bvec4 doLineBlend = greaterThanEqual( blendResult.zyxw, ivec4(BLEND_DOMINANT) );\n\
 				vec3 blendPix[4];\n\
+				blendPix[0] = newFragColor;\n\
+				blendPix[1] = newFragColor;\n\
+				blendPix[2] = newFragColor;\n\
+				blendPix[3] = newFragColor;\n\
 				\n\
-				haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
-				haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
-				doLineBlend[0] = (  doLineBlend[0] ||\n\
-								   !((blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-									 (blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-									 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
-				blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				if (needBlend[0])\n\
+				{\n\
+					haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
+					haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
+					doLineBlend[0] = (  doLineBlend[0] ||\n\
+									   !(((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+										 ((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+										 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
+					blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				}\n\
 				\n\
-				haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
-				haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
-				doLineBlend[1] = (  doLineBlend[1] ||\n\
-							  !((blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
-				blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				if (needBlend[1])\n\
+				{\n\
+					haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
+					haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
+					doLineBlend[1] = (  doLineBlend[1] ||\n\
+								  !(((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
+					blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				}\n\
 				\n\
-				haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
-				haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
-				doLineBlend[2] = (  doLineBlend[2] ||\n\
-							  !((blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-								(blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-								(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
-				blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				if (needBlend[2])\n\
+				{\n\
+					haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
+					haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
+					doLineBlend[2] = (  doLineBlend[2] ||\n\
+								  !(((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+									((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+									(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
+					blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				}\n\
 				\n\
-				haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
-				haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
-				doLineBlend[3] = (  doLineBlend[3] ||\n\
-							  !((blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
-				blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				if (needBlend[3])\n\
+				{\n\
+					haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
+					haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
+					doLineBlend[3] = (  doLineBlend[3] ||\n\
+								  !(((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
+					blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				}\n\
 				\n\
 				if (i == 0)\n\
 				{\n\
@@ -2609,7 +2743,7 @@ static const char *Scaler3xBRZFragShader_110 = {"\
 			}\n\
 		}\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(newFragColor, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(newFragColor, 1.0);\n\
 	}\n\
 "};
 
@@ -2629,7 +2763,7 @@ static const char *Scaler4xBRZFragShader_110 = {"\
 	// heftiest of all of them. Trust me -- older GPUs just can't\n\
 	// handle this one.\n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(const vec3 color)\n\
@@ -2677,9 +2811,9 @@ static const char *Scaler4xBRZFragShader_110 = {"\
 		bool haveShallowLine = (STEEP_DIRECTION_THRESHOLD * dist_01_04 <= dist_03_08) && (v0 != v4) && (v5 != v4);\n\
 		bool haveSteepLine   = (STEEP_DIRECTION_THRESHOLD * dist_03_08 <= dist_01_04) && (v0 != v8) && (v7 != v8);\n\
 		bool needBlend = (blend[2] != BLEND_NONE);\n\
-		bool doLineBlend = (  blend[2] >= BLEND_DOMINANT ||\n\
-					       !((blend[1] != BLEND_NONE && !IsPixEqual(k[0], k[4])) ||\n\
-					         (blend[3] != BLEND_NONE && !IsPixEqual(k[0], k[8])) ||\n\
+		bool doLineBlend = (  (blend[2] >= BLEND_DOMINANT) ||\n\
+					       !(((blend[1] != BLEND_NONE) && !IsPixEqual(k[0], k[4])) ||\n\
+					         ((blend[3] != BLEND_NONE) && !IsPixEqual(k[0], k[8])) ||\n\
 					         (IsPixEqual(k[4], k[3]) && IsPixEqual(k[3], k[2]) && IsPixEqual(k[2], k[1]) && IsPixEqual(k[1], k[8]) && !IsPixEqual(k[0], k[2])) ) );\n\
 		\n\
 		vec3 blendPix = ( DistYCbCr(k[0], k[1]) <= DistYCbCr(k[0], k[3]) ) ? k[1] : k[3];\n\
@@ -2893,38 +3027,54 @@ static const char *Scaler4xBRZFragShader_110 = {"\
 			bvec4 needBlend = notEqual( blendResult.zyxw, ivec4(BLEND_NONE) );\n\
 			bvec4 doLineBlend = greaterThanEqual( blendResult.zyxw, ivec4(BLEND_DOMINANT) );\n\
 			vec3 blendPix[4];\n\
+			blendPix[0] = newFragColor;\n\
+			blendPix[1] = newFragColor;\n\
+			blendPix[2] = newFragColor;\n\
+			blendPix[3] = newFragColor;\n\
 			\n\
-			haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
-			haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
-			doLineBlend[0] = (  doLineBlend[0] ||\n\
-							   !((blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-								 (blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-								 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
-			blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+			if (needBlend[0])\n\
+			{\n\
+				haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
+				haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
+				doLineBlend[0] = (  doLineBlend[0] ||\n\
+								   !(((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+									 ((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+									 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
+				blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+			}\n\
 			\n\
-			haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
-			haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
-			doLineBlend[1] = (  doLineBlend[1] ||\n\
-						  !((blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-							(blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-							(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
-			blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+			if (needBlend[1])\n\
+			{\n\
+				haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
+				haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
+				doLineBlend[1] = (  doLineBlend[1] ||\n\
+							  !(((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+								((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+								(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
+				blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+			}\n\
 			\n\
-			haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
-			haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
-			doLineBlend[2] = (  doLineBlend[2] ||\n\
-						  !((blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-							(blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-							(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
-			blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+			if (needBlend[2])\n\
+			{\n\
+				haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
+				haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
+				doLineBlend[2] = (  doLineBlend[2] ||\n\
+							  !(((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+								((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+								(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
+				blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+			}\n\
 			\n\
-			haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
-			haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
-			doLineBlend[3] = (  doLineBlend[3] ||\n\
-						  !((blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-							(blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-							(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
-			blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+			if (needBlend[3])\n\
+			{\n\
+				haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
+				haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
+				doLineBlend[3] = (  doLineBlend[3] ||\n\
+							  !(((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+								((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+								(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
+				blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+			}\n\
 			\n\
 			int i = int( dot(floor(fract(texCoord[0]) * 4.05), vec2(1.05, 4.05)) );\n\
 			\n\
@@ -3010,7 +3160,7 @@ static const char *Scaler4xBRZFragShader_110 = {"\
 			}\n\
 		}\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(newFragColor, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(newFragColor, 1.0);\n\
 	}\n\
 "};
 
@@ -3030,7 +3180,7 @@ static const char *Scaler5xBRZFragShader_110 = {"\
 	// heftiest of all of them. Trust me -- older GPUs just can't\n\
 	// handle this one.\n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(const vec3 color)\n\
@@ -3282,38 +3432,54 @@ static const char *Scaler5xBRZFragShader_110 = {"\
 				bvec4 needBlend = notEqual( blendResult.zyxw, ivec4(BLEND_NONE) );\n\
 				bvec4 doLineBlend = greaterThanEqual( blendResult.zyxw, ivec4(BLEND_DOMINANT) );\n\
 				vec3 blendPix[4];\n\
+				blendPix[0] = newFragColor;\n\
+				blendPix[1] = newFragColor;\n\
+				blendPix[2] = newFragColor;\n\
+				blendPix[3] = newFragColor;\n\
 				\n\
-				haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
-				haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
-				doLineBlend[0] = (  doLineBlend[0] ||\n\
-								   !((blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-									 (blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-									 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
-				blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				if (needBlend[0])\n\
+				{\n\
+					haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
+					haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
+					doLineBlend[0] = (  doLineBlend[0] ||\n\
+									   !(((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+										 ((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+										 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
+					blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				}\n\
 				\n\
-				haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
-				haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
-				doLineBlend[1] = (  doLineBlend[1] ||\n\
-							  !((blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
-				blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				if (needBlend[1])\n\
+				{\n\
+					haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
+					haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
+					doLineBlend[1] = (  doLineBlend[1] ||\n\
+								  !(((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
+					blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				}\n\
 				\n\
-				haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
-				haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
-				doLineBlend[2] = (  doLineBlend[2] ||\n\
-							  !((blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-								(blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-								(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
-				blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				if (needBlend[2])\n\
+				{\n\
+					haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
+					haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
+					doLineBlend[2] = (  doLineBlend[2] ||\n\
+								  !(((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+									((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+									(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
+					blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				}\n\
 				\n\
-				haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
-				haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
-				doLineBlend[3] = (  doLineBlend[3] ||\n\
-							  !((blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
-				blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				if (needBlend[3])\n\
+				{\n\
+					haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
+					haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
+					doLineBlend[3] = (  doLineBlend[3] ||\n\
+								  !(((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
+					blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				}\n\
 				\n\
 				if (i == 0)\n\
 				{\n\
@@ -3438,7 +3604,7 @@ static const char *Scaler5xBRZFragShader_110 = {"\
 			}\n\
 		}\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(newFragColor, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(newFragColor, 1.0);\n\
 	}\n\
 "};
 
@@ -3458,7 +3624,7 @@ static const char *Scaler6xBRZFragShader_110 = {"\
 	// heftiest of all of them. Trust me -- older GPUs just can't\n\
 	// handle this one.\n\
 	\n\
-	VARYING vec2 texCoord[25];\n\
+	IN_VARYING vec2 texCoord[25];\n\
 	uniform sampler2DRect tex;\n\
 	\n\
 	float reduce(const vec3 color)\n\
@@ -3723,38 +3889,54 @@ static const char *Scaler6xBRZFragShader_110 = {"\
 				bvec4 needBlend = notEqual( blendResult.zyxw, ivec4(BLEND_NONE) );\n\
 				bvec4 doLineBlend = greaterThanEqual( blendResult.zyxw, ivec4(BLEND_DOMINANT) );\n\
 				vec3 blendPix[4];\n\
+				blendPix[0] = newFragColor;\n\
+				blendPix[1] = newFragColor;\n\
+				blendPix[2] = newFragColor;\n\
+				blendPix[3] = newFragColor;\n\
 				\n\
-				haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
-				haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
-				doLineBlend[0] = (  doLineBlend[0] ||\n\
-								   !((blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-									 (blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-									 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
-				blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				if (needBlend[0])\n\
+				{\n\
+					haveShallowLine[0] = haveShallowLine[0] && (v[0] != v[4]) && (v[5] != v[4]);\n\
+					haveSteepLine[0]   = haveSteepLine[0] && (v[0] != v[8]) && (v[7] != v[8]);\n\
+					doLineBlend[0] = (  doLineBlend[0] ||\n\
+									   !(((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+										 ((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+										 (IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && !IsPixEqual(src[0], src[2])) ) );\n\
+					blendPix[0] = ( DistYCbCr(src[0], src[1]) <= DistYCbCr(src[0], src[3]) ) ? src[1] : src[3];\n\
+				}\n\
 				\n\
-				haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
-				haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
-				doLineBlend[1] = (  doLineBlend[1] ||\n\
-							  !((blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
-				blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				if (needBlend[1])\n\
+				{\n\
+					haveShallowLine[1] = haveShallowLine[1] && (v[0] != v[2]) && (v[3] != v[2]);\n\
+					haveSteepLine[1]   = haveSteepLine[1] && (v[0] != v[6]) && (v[5] != v[6]);\n\
+					doLineBlend[1] = (  doLineBlend[1] ||\n\
+								  !(((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									(IsPixEqual(src[2], src[1]) && IsPixEqual(src[1], src[8]) && IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && !IsPixEqual(src[0], src[8])) ) );\n\
+					blendPix[1] = ( DistYCbCr(src[0], src[7]) <= DistYCbCr(src[0], src[1]) ) ? src[7] : src[1];\n\
+				}\n\
 				\n\
-				haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
-				haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
-				doLineBlend[2] = (  doLineBlend[2] ||\n\
-							  !((blendResult[3] != BLEND_NONE && !IsPixEqual(src[0], src[8])) ||\n\
-								(blendResult[1] != BLEND_NONE && !IsPixEqual(src[0], src[4])) ||\n\
-								(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
-				blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				if (needBlend[2])\n\
+				{\n\
+					haveShallowLine[2] = haveShallowLine[2] && (v[0] != v[8]) && (v[1] != v[8]);\n\
+					haveSteepLine[2]   = haveSteepLine[2] && (v[0] != v[4]) && (v[3] != v[4]);\n\
+					doLineBlend[2] = (  doLineBlend[2] ||\n\
+								  !(((blendResult[3] != BLEND_NONE) && !IsPixEqual(src[0], src[8])) ||\n\
+									((blendResult[1] != BLEND_NONE) && !IsPixEqual(src[0], src[4])) ||\n\
+									(IsPixEqual(src[8], src[7]) && IsPixEqual(src[7], src[6]) && IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && !IsPixEqual(src[0], src[6])) ) );\n\
+					blendPix[2] = ( DistYCbCr(src[0], src[5]) <= DistYCbCr(src[0], src[7]) ) ? src[5] : src[7];\n\
+				}\n\
 				\n\
-				haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
-				haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
-				doLineBlend[3] = (  doLineBlend[3] ||\n\
-							  !((blendResult[2] != BLEND_NONE && !IsPixEqual(src[0], src[6])) ||\n\
-								(blendResult[0] != BLEND_NONE && !IsPixEqual(src[0], src[2])) ||\n\
-								(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
-				blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				if (needBlend[3])\n\
+				{\n\
+					haveShallowLine[3] = haveShallowLine[3] && (v[0] != v[6]) && (v[7] != v[6]);\n\
+					haveSteepLine[3]   = haveSteepLine[3] && (v[0] != v[2]) && (v[1] != v[2]);\n\
+					doLineBlend[3] = (  doLineBlend[3] ||\n\
+								  !(((blendResult[2] != BLEND_NONE) && !IsPixEqual(src[0], src[6])) ||\n\
+									((blendResult[0] != BLEND_NONE) && !IsPixEqual(src[0], src[2])) ||\n\
+									(IsPixEqual(src[6], src[5]) && IsPixEqual(src[5], src[4]) && IsPixEqual(src[4], src[3]) && IsPixEqual(src[3], src[2]) && !IsPixEqual(src[0], src[4])) ) );\n\
+					blendPix[3] = ( DistYCbCr(src[0], src[3]) <= DistYCbCr(src[0], src[5]) ) ? src[3] : src[5];\n\
+				}\n\
 				\n\
 				if (i == 0)\n\
 				{\n\
@@ -3919,7 +4101,7 @@ static const char *Scaler6xBRZFragShader_110 = {"\
 			}\n\
 		}\n\
 		\n\
-		OUT_FRAG_COLOR = vec4(newFragColor, 1.0);\n\
+		FRAG_COLOR_VAR = vec4(newFragColor, 1.0);\n\
 	}\n\
 "};
 
@@ -3932,7 +4114,7 @@ enum OGLVertexAttributeID
 
 static const GLint filterVtxBuffer[8] = {-1, -1, 1, -1, -1, 1, 1, 1};
 
-void GetGLVersionOGL(GLint *outMajor, GLint *outMinor, GLint *outRevision)
+static void GetGLVersionOGL(GLint *outMajor, GLint *outMinor, GLint *outRevision)
 {
 	const char *oglVersionString = (const char *)glGetString(GL_VERSION);
 	if (oglVersionString == NULL)
@@ -4071,13 +4253,20 @@ void DeleteHQnxLUTs_OGL(GLenum textureIndex, GLuint &texLQ2xLUT, GLuint &texHQ2x
 OGLContextInfo::OGLContextInfo()
 {
 	GetGLVersionOGL(&_versionMajor, &_versionMinor, &_versionRevision);
+	
+	const char *oglRendererString = (const char *)glGetString(GL_RENDERER);
+	memset(_rendererString, 0, sizeof(_rendererString));
+	strlcpy(_rendererString, oglRendererString, sizeof(_rendererString) - 1);
+	
 	_shaderSupport = ShaderSupport_Unsupported;
 	_useShader150 = false;
+	_isIntegerTextureSupported = false;
 	
 	_isVBOSupported = false;
 	_isVAOSupported = false;
 	_isPBOSupported = false;
 	_isFBOSupported = false;
+	_isTBOSupported = false;
 }
 
 ShaderSupportTier OGLContextInfo::GetShaderSupport()
@@ -4085,9 +4274,34 @@ ShaderSupportTier OGLContextInfo::GetShaderSupport()
 	return this->_shaderSupport;
 }
 
+int OGLContextInfo::GetVersionMajor() const
+{
+	return (int)this->_versionMajor;
+}
+
+int OGLContextInfo::GetVersionMinor() const
+{
+	return (int)this->_versionMinor;
+}
+
+int OGLContextInfo::GetVersionRevision() const
+{
+	return (int)this->_versionRevision;
+}
+
+const char* OGLContextInfo::GetRendererString() const
+{
+	return this->_rendererString;
+}
+
 bool OGLContextInfo::IsUsingShader150()
 {
 	return this->_useShader150;
+}
+
+bool OGLContextInfo::IsIntegerTextureSupported() const
+{
+	return this->_isIntegerTextureSupported;
 }
 
 bool OGLContextInfo::IsVBOSupported()
@@ -4115,10 +4329,17 @@ bool OGLContextInfo::IsFBOSupported()
 	return this->_isFBOSupported;
 }
 
+bool OGLContextInfo::IsTBOSupported() const
+{
+	return this->_isTBOSupported;
+}
+
 OGLContextInfo_Legacy::OGLContextInfo_Legacy()
 {
 	_shaderSupport = ShaderSupport_Unsupported;
 	_useShader150 = false;
+	_isIntegerTextureSupported = false;
+	_isTBOSupported = false;
 	
 	// Check the OpenGL capabilities for this renderer
 	std::set<std::string> oglExtensionSet;
@@ -4179,11 +4400,16 @@ OGLContextInfo_Legacy::OGLContextInfo_Legacy()
 					}
 				}
 			}
+			
+			_isIntegerTextureSupported = this->IsExtensionPresent(oglExtensionSet, "GL_EXT_texture_integer") &&
+			                             this->IsExtensionPresent(oglExtensionSet, "GL_EXT_gpu_shader4");
 		}
 		else
 		{
 			_useShader150 = true;
 			_shaderSupport = ShaderSupport_MidTier;
+			_isIntegerTextureSupported = true;
+			_isTBOSupported = true;
 			
 			if (_versionMajor == 4)
 			{
@@ -4199,8 +4425,11 @@ OGLContextInfo_Legacy::OGLContextInfo_Legacy()
 		}
 	}
 	
-	_isVAOSupported =   isShaderSupported &&
-	                   _isVBOSupported &&
+	glBindVertexArrayDESMUME = &glBindVertexArray_LegacyAPPLE;
+	glDeleteVertexArraysDESMUME = &glDeleteVertexArrays_LegacyAPPLE;
+	glGenVertexArraysDESMUME = &glGenVertexArrays_LegacyAPPLE;
+	
+	_isVAOSupported =  _isVBOSupported &&
 	                  (this->IsExtensionPresent(oglExtensionSet, "GL_ARB_vertex_array_object") ||
 	                   this->IsExtensionPresent(oglExtensionSet, "GL_APPLE_vertex_array_object"));
 	
@@ -4266,7 +4495,7 @@ OGLShaderProgram::~OGLShaderProgram()
 	glDeleteShader(this->_fragmentID);
 }
 
-GLuint OGLShaderProgram::LoadShaderOGL(GLenum shaderType, const char *shaderProgram, bool useShader150)
+GLuint OGLShaderProgram::_LoadShaderOGL(GLenum shaderType, const char *shaderProgram, bool useShader150, bool useIntegerTextures)
 {
 	GLint shaderStatus = GL_TRUE;
 	
@@ -4318,21 +4547,25 @@ GLuint OGLShaderProgram::LoadShaderOGL(GLenum shaderType, const char *shaderProg
 		
 		if (shaderType == GL_VERTEX_SHADER)
 		{
-			programSource += "#define ATTRIBUTE in\n";
-			programSource += "#define VARYING out\n";
+			programSource += "#define IN_VTX_POSITION in\n";
+			programSource += "#define IN_VTX_TEXCOORD0 in\n";
+			programSource += "#define IN_VTX_COLOR in\n";
+			programSource += "#define OUT_VARYING out\n";
 		}
 		else if (shaderType == GL_FRAGMENT_SHADER)
 		{
-			programSource += "#define VARYING in\n";
+			programSource += "#define IN_VARYING in\n";
 			programSource += "#define SAMPLE3_TEX_RECT(t,c) texture(t,c).rgb\n";
+			programSource += "#define SAMPLE4_TEX_RECT(t,c) texture(t,c)\n";
 			programSource += "#define SAMPLE3_TEX_1D(t,c)   texture(t,c).rgb\n";
 			programSource += "#define SAMPLE3_TEX_2D(t,c)   texture(t,c).rgb\n";
 			programSource += "#define SAMPLE3_TEX_3D(t,c)   texture(t,c).rgb\n";
 			programSource += "#define SAMPLE4_TEX_1D(t,c)   texture(t,c)\n";
 			programSource += "#define SAMPLE4_TEX_2D(t,c)   texture(t,c)\n";
 			programSource += "#define SAMPLE4_TEX_3D(t,c)   texture(t,c)\n";
-			programSource += "#define OUT_FRAG_COLOR outFragColor\n\n\n";
-			programSource += "out vec4 outFragColor;\n\n";
+			programSource += "#define OUT_COLOR out\n";
+			programSource += "#define FRAG_COLOR_VAR outFragColor\n\n";
+			programSource += "OUT_COLOR vec4 FRAG_COLOR_VAR;\n\n";
 		}
 	}
 	else
@@ -4341,21 +4574,30 @@ GLuint OGLShaderProgram::LoadShaderOGL(GLenum shaderType, const char *shaderProg
 		
 		if (shaderType == GL_VERTEX_SHADER)
 		{
-			programSource += "#define ATTRIBUTE attribute\n";
-			programSource += "#define VARYING varying\n\n";
+			programSource += "#define IN_VTX_POSITION attribute\n";
+			programSource += "#define IN_VTX_TEXCOORD0 attribute\n";
+			programSource += "#define IN_VTX_COLOR attribute\n";
+			programSource += "#define OUT_VARYING varying\n\n";
 		}
 		else if (shaderType == GL_FRAGMENT_SHADER)
 		{
+			if (useIntegerTextures)
+			{
+				programSource += "#extension GL_EXT_gpu_shader4 : require\n";
+				programSource += "#extension GL_EXT_texture_integer : require\n";
+			}
+			
 			programSource += "#extension GL_ARB_texture_rectangle : require\n";
-			programSource += "#define VARYING varying\n";
+			programSource += "#define IN_VARYING varying\n";
 			programSource += "#define SAMPLE3_TEX_RECT(t,c) texture2DRect(t,c).rgb\n";
+			programSource += "#define SAMPLE4_TEX_RECT(t,c) texture2DRect(t,c)\n";
 			programSource += "#define SAMPLE3_TEX_1D(t,c)   texture1D(t,c).rgb\n";
 			programSource += "#define SAMPLE3_TEX_2D(t,c)   texture2D(t,c).rgb\n";
 			programSource += "#define SAMPLE3_TEX_3D(t,c)   texture3D(t,c).rgb\n";
 			programSource += "#define SAMPLE4_TEX_1D(t,c)   texture1D(t,c)\n";
 			programSource += "#define SAMPLE4_TEX_2D(t,c)   texture2D(t,c)\n";
 			programSource += "#define SAMPLE4_TEX_3D(t,c)   texture3D(t,c)\n";
-			programSource += "#define OUT_FRAG_COLOR gl_FragColor\n\n";
+			programSource += "#define FRAG_COLOR_VAR gl_FragColor\n\n";
 		}
 	}
 	
@@ -4420,7 +4662,7 @@ void OGLShaderProgram::SetVertexShaderOGL(const char *shaderProgram, bool useVtx
 		glDeleteShader(this->_vertexID);
 	}
 	
-	this->_vertexID = this->LoadShaderOGL(GL_VERTEX_SHADER, shaderProgram, useShader150);
+	this->_vertexID = this->_LoadShaderOGL(GL_VERTEX_SHADER, shaderProgram, useShader150, false);
 	
 	if (this->_vertexID != 0)
 	{
@@ -4436,7 +4678,7 @@ void OGLShaderProgram::SetVertexShaderOGL(const char *shaderProgram, bool useVtx
 	
 	if (this->_vertexID != 0 && this->_fragmentID != 0)
 	{
-		this->LinkOGL();
+		this->_LinkOGL();
 	}
 }
 
@@ -4445,7 +4687,7 @@ GLuint OGLShaderProgram::GetFragmentShaderID()
 	return this->_fragmentID;
 }
 
-void OGLShaderProgram::SetFragmentShaderOGL(const char *shaderProgram, bool useShader150)
+void OGLShaderProgram::SetFragmentShaderOGL(const char *shaderProgram, bool useShader150, bool useIntegerTextures)
 {
 	if (this->_fragmentID != 0)
 	{
@@ -4453,7 +4695,7 @@ void OGLShaderProgram::SetFragmentShaderOGL(const char *shaderProgram, bool useS
 		glDeleteShader(this->_fragmentID);
 	}
 	
-	this->_fragmentID = this->LoadShaderOGL(GL_FRAGMENT_SHADER, shaderProgram, useShader150);
+	this->_fragmentID = this->_LoadShaderOGL(GL_FRAGMENT_SHADER, shaderProgram, useShader150, useIntegerTextures);
 	
 	if (this->_fragmentID != 0)
 	{
@@ -4466,11 +4708,11 @@ void OGLShaderProgram::SetFragmentShaderOGL(const char *shaderProgram, bool useS
 	
 	if (this->_vertexID != 0 && this->_fragmentID != 0)
 	{
-		this->LinkOGL();
+		this->_LinkOGL();
 	}
 }
 
-void OGLShaderProgram::SetVertexAndFragmentShaderOGL(const char *vertShaderProgram, const char *fragShaderProgram, bool useVtxColors, bool useShader150)
+void OGLShaderProgram::SetVertexAndFragmentShaderOGL(const char *vertShaderProgram, const char *fragShaderProgram, bool useVtxColors, bool useShader150, bool useIntegerTextures)
 {
 	if (this->_vertexID != 0)
 	{
@@ -4484,8 +4726,8 @@ void OGLShaderProgram::SetVertexAndFragmentShaderOGL(const char *vertShaderProgr
 		glDeleteShader(this->_fragmentID);
 	}
 	
-	this->_vertexID = this->LoadShaderOGL(GL_VERTEX_SHADER, vertShaderProgram, useShader150);
-	this->_fragmentID = this->LoadShaderOGL(GL_FRAGMENT_SHADER, fragShaderProgram, useShader150);
+	this->_vertexID = this->_LoadShaderOGL(GL_VERTEX_SHADER, vertShaderProgram, useShader150, false);
+	this->_fragmentID = this->_LoadShaderOGL(GL_FRAGMENT_SHADER, fragShaderProgram, useShader150, useIntegerTextures);
 	
 	if (this->_vertexID != 0)
 	{
@@ -4510,7 +4752,7 @@ void OGLShaderProgram::SetVertexAndFragmentShaderOGL(const char *vertShaderProgr
 	
 	if (this->_vertexID != 0 && this->_fragmentID != 0)
 	{
-		this->LinkOGL();
+		this->_LinkOGL();
 	}
 }
 
@@ -4519,7 +4761,7 @@ GLuint OGLShaderProgram::GetProgramID()
 	return this->_programID;
 }
 
-bool OGLShaderProgram::LinkOGL()
+bool OGLShaderProgram::_LinkOGL()
 {
 	bool result = false;
 	GLint shaderStatus = GL_FALSE;
@@ -4540,16 +4782,58 @@ bool OGLShaderProgram::LinkOGL()
 
 #pragma mark -
 
-OGLClientFetchObject::OGLClientFetchObject()
+OGLClientSharedData::OGLClientSharedData()
 {
 	_contextInfo = NULL;
+	
+	_vboVideoProcVtxID = 0;
+	_vboVideoProcTexCoordNativeID = 0;
+	_vboVideoProcTexCoordCustomID = 0;
+	_vaoVideoProcNativeID = 0;
+	_vaoVideoProcCustomID = 0;
+	_fboDisplayNativeID[0] = 0;
+	_fboDisplayNativeID[1] = 0;
+	_fboDisplayCustomID[0] = 0;
+	_fboDisplayCustomID[1] = 0;
+	
+	_texDisplayPostprocessNative[0] = 0;
+	_texDisplayPostprocessNative[1] = 0;
+	_texDisplayPostprocessCustom[0] = 0;
+	_texDisplayPostprocessCustom[1] = 0;
+	
+	_texDisplayAllWhite = 0;
+	_texDisplayAllBlack = 0;
+	
+	_programFetch666ConvertOnly = NULL;
+	_programFetch666WithMB = NULL;
+	_programFetch888WithMB = NULL;
+	
+	_canProcessFetchOnGPU = false;
+	_preferCPUVideoProcessing = true;
 	_useDirectToCPUFilterPipeline = true;
 	_fetchColorFormatOGL = GL_UNSIGNED_SHORT_1_5_5_5_REV;
 	
-	pthread_rwlock_init(&_texFetchRWLock[NDSDisplayID_Main],  NULL);
-	pthread_rwlock_init(&_texFetchRWLock[NDSDisplayID_Touch], NULL);
+	_vtxTexCoordBufferNative[0] = 0;
+	_vtxTexCoordBufferNative[1] = 0;
+	_vtxTexCoordBufferNative[2] = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	_vtxTexCoordBufferNative[3] = 0;
+	_vtxTexCoordBufferNative[4] = 0;
+	_vtxTexCoordBufferNative[5] = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+	_vtxTexCoordBufferNative[6] = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	_vtxTexCoordBufferNative[7] = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
 	
-	_srcNativeCloneMaster = (uint32_t *)malloc_alignedPage(GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2 * OPENGL_FETCH_BUFFER_COUNT * sizeof(uint32_t));
+	_vtxTexCoordBufferCustom[0] = 0;
+	_vtxTexCoordBufferCustom[1] = 0;
+	_vtxTexCoordBufferCustom[2] = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	_vtxTexCoordBufferCustom[3] = 0;
+	_vtxTexCoordBufferCustom[4] = 0;
+	_vtxTexCoordBufferCustom[5] = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+	_vtxTexCoordBufferCustom[6] = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+	_vtxTexCoordBufferCustom[7] = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+	
+	pthread_rwlock_init(&_fetchInfoRWLock, NULL);
+	
+	_srcNativeCloneMaster = (Color4u8 *)malloc_alignedPage(GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2 * OPENGL_FETCH_BUFFER_COUNT * sizeof(uint32_t));
 	memset(_srcNativeCloneMaster, 0, GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2 * OPENGL_FETCH_BUFFER_COUNT * sizeof(uint32_t));
 	
 	for (size_t i = 0; i < OPENGL_FETCH_BUFFER_COUNT; i++)
@@ -4563,17 +4847,41 @@ OGLClientFetchObject::OGLClientFetchObject()
 		_srcNativeClone[NDSDisplayID_Main][i]  = _srcNativeCloneMaster + (GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * ((i * 2) + 0));
 		_srcNativeClone[NDSDisplayID_Touch][i] = _srcNativeCloneMaster + (GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * ((i * 2) + 1));
 	}
+	
+	memset(&_fetchInfo, 0, sizeof(_fetchInfo));
 }
 
-OGLClientFetchObject::~OGLClientFetchObject()
+OGLClientSharedData::~OGLClientSharedData()
 {
-	if (this->_contextInfo->IsShaderSupported())
+	if ( (this->_contextInfo != NULL) && this->_contextInfo->IsShaderSupported() )
 	{
 		DeleteHQnxLUTs_OGL(GL_TEXTURE0 + 1, this->_texLQ2xLUT, this->_texHQ2xLUT, this->_texHQ3xLUT, this->_texHQ4xLUT);
 	}
 	
-	glDeleteTextures(4, &this->_texDisplayFetchNative[0][0]);
-	glDeleteTextures(4, &this->_texDisplayFetchCustom[0][0]);
+	glDeleteTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texDisplayFetchNative[0][0]);
+	glDeleteTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texDisplayFetchCustom[0][0]);
+	glDeleteTextures(1, &this->_texDisplayAllWhite);
+	glDeleteTextures(1, &this->_texDisplayAllBlack);
+	
+	if (this->_canProcessFetchOnGPU)
+	{
+		glDeleteTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texMasterBrightnessMode[0][0]);
+		glDeleteTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texMasterBrightnessIntensity[0][0]);
+		
+		glDeleteFramebuffersEXT(2, &this->_fboDisplayNativeID[0]);
+		glDeleteFramebuffersEXT(2, &this->_fboDisplayCustomID[0]);
+		this->_fboDisplayNativeID[NDSDisplayID_Main]  = 0;
+		this->_fboDisplayNativeID[NDSDisplayID_Touch] = 0;
+		this->_fboDisplayCustomID[NDSDisplayID_Main]  = 0;
+		this->_fboDisplayCustomID[NDSDisplayID_Touch] = 0;
+		
+		glDeleteTextures(2, &this->_texDisplayPostprocessNative[0]);
+		glDeleteTextures(2, &this->_texDisplayPostprocessCustom[0]);
+		this->_texDisplayPostprocessNative[NDSDisplayID_Main]  = 0;
+		this->_texDisplayPostprocessNative[NDSDisplayID_Touch] = 0;
+		this->_texDisplayPostprocessCustom[NDSDisplayID_Main]  = 0;
+		this->_texDisplayPostprocessCustom[NDSDisplayID_Touch] = 0;
+	}
 	
 	for (size_t i = 0; i < OPENGL_FETCH_BUFFER_COUNT; i++)
 	{
@@ -4594,58 +4902,155 @@ OGLClientFetchObject::~OGLClientFetchObject()
 		pthread_rwlock_destroy(&this->_srcCloneRWLock[NDSDisplayID_Main][i]);
 	}
 	
-	pthread_rwlock_destroy(&this->_texFetchRWLock[NDSDisplayID_Main]);
-	pthread_rwlock_destroy(&this->_texFetchRWLock[NDSDisplayID_Touch]);
+	pthread_rwlock_destroy(&this->_fetchInfoRWLock);
+	
+	if (this->_vaoVideoProcNativeID != 0)
+	{
+		glDeleteVertexArraysDESMUME(1, &this->_vaoVideoProcNativeID);
+		this->_vaoVideoProcNativeID = 0;
+	}
+	
+	if (this->_vaoVideoProcCustomID != 0)
+	{
+		glDeleteVertexArraysDESMUME(1, &this->_vaoVideoProcCustomID);
+		this->_vaoVideoProcCustomID = 0;
+	}
+	
+	if (this->_vboVideoProcVtxID != 0)
+	{
+		glDeleteBuffers(1, &this->_vboVideoProcVtxID);
+		this->_vboVideoProcVtxID = 0;
+	}
+	
+	if (this->_vboVideoProcTexCoordNativeID != 0)
+	{
+		glDeleteBuffers(1, &this->_vboVideoProcTexCoordNativeID);
+		this->_vboVideoProcTexCoordNativeID = 0;
+	}
+	
+	if (this->_vboVideoProcTexCoordCustomID != 0)
+	{
+		glDeleteBuffers(1, &this->_vboVideoProcTexCoordCustomID);
+		this->_vboVideoProcTexCoordCustomID = 0;
+	}
+	
+	if (this->_programFetch666ConvertOnly != NULL)
+	{
+		delete this->_programFetch666ConvertOnly;
+		this->_programFetch666ConvertOnly = NULL;
+	}
+	
+	if (this->_programFetch666WithMB != NULL)
+	{
+		delete this->_programFetch666WithMB;
+		this->_programFetch666WithMB = NULL;
+	}
+	
+	if (this->_programFetch888WithMB != NULL)
+	{
+		delete this->_programFetch888WithMB;
+		this->_programFetch888WithMB = NULL;
+	}
 }
 
-OGLContextInfo* OGLClientFetchObject::GetContextInfo() const
+void OGLClientSharedData::SetContextInfo(OGLContextInfo *contextInfo)
+{
+	this->_contextInfo = contextInfo;
+	this->_canProcessFetchOnGPU = ( (this->_contextInfo != NULL) && this->_contextInfo->IsShaderSupported() && this->_contextInfo->IsFBOSupported() && this->_contextInfo->IsIntegerTextureSupported() );
+}
+
+OGLContextInfo* OGLClientSharedData::GetContextInfo() const
 {
 	return this->_contextInfo;
 }
 
-uint32_t* OGLClientFetchObject::GetSrcClone(const NDSDisplayID displayID, const u8 bufferIndex) const
+bool OGLClientSharedData::CanProcessFetchOnGPU() const
+{
+	return this->_canProcessFetchOnGPU;
+}
+
+void OGLClientSharedData::SetPreferCPUVideoProcessing(bool prefersCPUVideoProcessing)
+{
+	this->_preferCPUVideoProcessing = prefersCPUVideoProcessing;
+}
+
+bool OGLClientSharedData::PreferCPUVideoProcessing() const
+{
+	return this->_preferCPUVideoProcessing;
+}
+
+void OGLClientSharedData::SetUseDirectToCPUFilterPipeline(bool willUseDirectCPU)
+{
+	this->_useDirectToCPUFilterPipeline = willUseDirectCPU;
+}
+
+bool OGLClientSharedData::UseDirectToCPUFilterPipeline() const
+{
+	return this->_useDirectToCPUFilterPipeline;
+}
+
+OGLFrameInfoFetch OGLClientSharedData::GetFetchInfo()
+{
+	pthread_rwlock_rdlock(&this->_fetchInfoRWLock);
+	OGLFrameInfoFetch outFetchInfo = this->_fetchInfo;
+	pthread_rwlock_unlock(&this->_fetchInfoRWLock);
+	
+	return outFetchInfo;
+}
+
+Color4u8* OGLClientSharedData::GetSrcClone(const NDSDisplayID displayID, const u8 bufferIndex) const
 {
 	return this->_srcNativeClone[displayID][bufferIndex];
 }
 
-GLuint OGLClientFetchObject::GetTexNative(const NDSDisplayID displayID, const u8 bufferIndex) const
+GLuint OGLClientSharedData::GetTexNative(const NDSDisplayID displayID, const u8 bufferIndex) const
 {
 	return this->_texDisplayFetchNative[displayID][bufferIndex];
 }
 
-GLuint OGLClientFetchObject::GetTexCustom(const NDSDisplayID displayID, const u8 bufferIndex) const
+GLuint OGLClientSharedData::GetTexCustom(const NDSDisplayID displayID, const u8 bufferIndex) const
 {
 	return this->_texDisplayFetchCustom[displayID][bufferIndex];
 }
 
-GLuint OGLClientFetchObject::GetTexLQ2xLUT() const
+GLuint OGLClientSharedData::GetTexDisplayAllWhite() const
+{
+	return this->_texDisplayAllWhite;
+}
+
+GLuint OGLClientSharedData::GetTexDisplayAllBlack() const
+{
+	return this->_texDisplayAllBlack;
+}
+
+GLuint OGLClientSharedData::GetTexLQ2xLUT() const
 {
 	return this->_texLQ2xLUT;
 }
 
-GLuint OGLClientFetchObject::GetTexHQ2xLUT() const
+GLuint OGLClientSharedData::GetTexHQ2xLUT() const
 {
 	return this->_texHQ2xLUT;
 }
 
-GLuint OGLClientFetchObject::GetTexHQ3xLUT() const
+GLuint OGLClientSharedData::GetTexHQ3xLUT() const
 {
 	return this->_texHQ3xLUT;
 }
 
-GLuint OGLClientFetchObject::GetTexHQ4xLUT() const
+GLuint OGLClientSharedData::GetTexHQ4xLUT() const
 {
 	return this->_texHQ4xLUT;
 }
 
-void OGLClientFetchObject::CopyFromSrcClone(uint32_t *dstBufferPtr, const NDSDisplayID displayID, const u8 bufferIndex)
+void OGLClientSharedData::CopyFromSrcClone(Color4u8 *dstBufferPtr, const NDSDisplayID displayID, const u8 bufferIndex)
 {
 	pthread_rwlock_rdlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
-	memcpy(dstBufferPtr, this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * sizeof(uint32_t));
+	memcpy(dstBufferPtr, this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * sizeof(Color4u8));
 	pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
 }
 
-void OGLClientFetchObject::FetchNativeDisplayToSrcClone(const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock)
+void OGLClientSharedData::FetchNativeDisplayToSrcClone(const NDSDisplayInfo *displayInfoList, const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock)
 {
 	if (needsLock)
 	{
@@ -4661,15 +5066,7 @@ void OGLClientFetchObject::FetchNativeDisplayToSrcClone(const NDSDisplayID displ
 		return;
 	}
 	
-	if (this->_fetchColorFormatOGL == GL_UNSIGNED_SHORT_1_5_5_5_REV)
-	{
-		ColorspaceConvertBuffer555To8888Opaque<false, false>((const uint16_t *)this->_fetchDisplayInfo[bufferIndex].nativeBuffer[displayID], this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT);
-	}
-	else
-	{
-		ColorspaceConvertBuffer888XTo8888Opaque<false, false>((const uint32_t *)this->_fetchDisplayInfo[bufferIndex].nativeBuffer[displayID], this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT);
-	}
-	
+	ColorspaceConvertBuffer555xTo8888Opaque<false, false, BESwapNone>(displayInfoList[bufferIndex].nativeBuffer16[displayID], (u32 *)this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT);
 	this->_srcCloneNeedsUpdate[displayID][bufferIndex] = false;
 	
 	if (needsLock)
@@ -4678,75 +5075,318 @@ void OGLClientFetchObject::FetchNativeDisplayToSrcClone(const NDSDisplayID displ
 	}
 }
 
-void OGLClientFetchObject::FetchTextureWriteLock(const NDSDisplayID displayID)
+void OGLClientSharedData::FetchCustomDisplayToSrcClone(const NDSDisplayInfo *displayInfoList, const NDSDisplayID displayID, const u8 bufferIndex, bool needsLock)
 {
-	pthread_rwlock_wrlock(&this->_texFetchRWLock[displayID]);
+	if (needsLock)
+	{
+		pthread_rwlock_wrlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+	}
+	
+	if (!this->_srcCloneNeedsUpdate[displayID][bufferIndex])
+	{
+		if (needsLock)
+		{
+			pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+		}
+		return;
+	}
+	
+	ColorspaceConvertBuffer888xTo8888Opaque<false, false>((u32 *)displayInfoList[bufferIndex].customBuffer[displayID], (u32 *)this->_srcNativeClone[displayID][bufferIndex], GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT);
+	this->_srcCloneNeedsUpdate[displayID][bufferIndex] = false;
+	
+	if (needsLock)
+	{
+		pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+	}
 }
 
-void OGLClientFetchObject::FetchTextureReadLock(const NDSDisplayID displayID)
+void OGLClientSharedData::InitOGL(const NDSDisplayInfo *displayInfoList, const NDSDisplayInfo &currentDisplayInfo)
 {
-	pthread_rwlock_rdlock(&this->_texFetchRWLock[displayID]);
-}
-
-void OGLClientFetchObject::FetchTextureUnlock(const NDSDisplayID displayID)
-{
-	pthread_rwlock_unlock(&this->_texFetchRWLock[displayID]);
-}
-
-void OGLClientFetchObject::Init()
-{
+	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, currentDisplayInfo.framebufferPageSize * currentDisplayInfo.framebufferPageCount, currentDisplayInfo.masterFramebufferHead);
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
+	
 	glGenTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texDisplayFetchNative[0][0]);
 	glGenTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texDisplayFetchCustom[0][0]);
 	
 	for (size_t i = 0; i < OPENGL_FETCH_BUFFER_COUNT; i++)
 	{
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchNative[NDSDisplayID_Main][i]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_srcNativeClone[NDSDisplayID_Main][i]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, displayInfoList[i].nativeBuffer16[NDSDisplayID_Main]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchNative[NDSDisplayID_Touch][i]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_srcNativeClone[NDSDisplayID_Touch][i]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, displayInfoList[i].nativeBuffer16[NDSDisplayID_Touch]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchCustom[NDSDisplayID_Main][i]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_srcNativeClone[NDSDisplayID_Main][i]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, displayInfoList[i].customBuffer[NDSDisplayID_Main]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchCustom[NDSDisplayID_Touch][i]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_srcNativeClone[NDSDisplayID_Touch][i]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, displayInfoList[i].customBuffer[NDSDisplayID_Touch]);
 		
 		this->_srcCloneNeedsUpdate[NDSDisplayID_Main][i]  = true;
 		this->_srcCloneNeedsUpdate[NDSDisplayID_Touch][i] = true;
 	}
 	
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	
-	this->_texFetch[NDSDisplayID_Main]  = this->_texDisplayFetchNative[NDSDisplayID_Main][0];
-	this->_texFetch[NDSDisplayID_Touch] = this->_texDisplayFetchNative[NDSDisplayID_Touch][0];
+	const uint32_t whiteColorPixel = 0xFFFFFFFF;
+	glGenTextures(1, &this->_texDisplayAllWhite);
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayAllWhite);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, &whiteColorPixel);
 	
-	if (this->_contextInfo->IsShaderSupported())
+	const uint32_t blackColorPixel = 0xFF000000;
+	glGenTextures(1, &this->_texDisplayAllBlack);
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayAllBlack);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, &blackColorPixel);
+	
+	this->_texFetchSelected[NDSDisplayID_Main]  = this->_texDisplayFetchNative[NDSDisplayID_Main][0];
+	this->_texFetchSelected[NDSDisplayID_Touch] = this->_texDisplayFetchNative[NDSDisplayID_Touch][0];
+	
+	if (this->_canProcessFetchOnGPU)
+	{
+		// Set up rendering states
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_STENCIL_TEST);
+		glDisable(GL_BLEND);
+		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+		
+		// Set up VBOs
+		glGenBuffers(1, &this->_vboVideoProcVtxID);
+		glGenBuffers(1, &this->_vboVideoProcTexCoordNativeID);
+		glGenBuffers(1, &this->_vboVideoProcTexCoordCustomID);
+		
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcVtxID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(filterVtxBuffer), filterVtxBuffer, GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcTexCoordNativeID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(this->_vtxTexCoordBufferNative), this->_vtxTexCoordBufferNative, GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcTexCoordCustomID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(this->_vtxTexCoordBufferCustom), this->_vtxTexCoordBufferCustom, GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		
+		// Set up VAOs
+		glGenVertexArraysDESMUME(1, &this->_vaoVideoProcNativeID);
+		glBindVertexArrayDESMUME(this->_vaoVideoProcNativeID);
+		
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcVtxID);
+		glVertexAttribPointer(OGLVertexAttributeID_Position, 2, GL_INT, GL_FALSE, 0, 0);
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcTexCoordNativeID);
+		glVertexAttribPointer(OGLVertexAttributeID_TexCoord0, 2, GL_INT, GL_FALSE, 0, 0);
+		glEnableVertexAttribArray(OGLVertexAttributeID_Position);
+		glEnableVertexAttribArray(OGLVertexAttributeID_TexCoord0);
+		
+		glBindVertexArrayDESMUME(0);
+		
+		glGenVertexArraysDESMUME(1, &this->_vaoVideoProcCustomID);
+		glBindVertexArrayDESMUME(this->_vaoVideoProcCustomID);
+		
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcVtxID);
+		glVertexAttribPointer(OGLVertexAttributeID_Position, 2, GL_INT, GL_FALSE, 0, 0);
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcTexCoordCustomID);
+		glVertexAttribPointer(OGLVertexAttributeID_TexCoord0, 2, GL_INT, GL_FALSE, 0, 0);
+		glEnableVertexAttribArray(OGLVertexAttributeID_Position);
+		glEnableVertexAttribArray(OGLVertexAttributeID_TexCoord0);
+		
+		glBindVertexArrayDESMUME(0);
+		
+		const GLint texMBFormat = (this->_contextInfo->IsUsingShader150()) ? GL_R8 : GL_INTENSITY8;
+		const u8 tempMBBuffer[GPU_FRAMEBUFFER_NATIVE_HEIGHT] = {0};
+		glGenTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texMasterBrightnessMode[0][0]);
+		glGenTextures(2 * OPENGL_FETCH_BUFFER_COUNT, &this->_texMasterBrightnessIntensity[0][0]);
+		
+		for (size_t i = 0; i < OPENGL_FETCH_BUFFER_COUNT; i++)
+		{
+			glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessMode);
+			glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texMasterBrightnessMode[NDSDisplayID_Main][i]);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, texMBFormat, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, 0, GL_RED, GL_UNSIGNED_BYTE, tempMBBuffer);
+			
+			glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessMode);
+			glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texMasterBrightnessMode[NDSDisplayID_Touch][i]);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, texMBFormat, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, 0, GL_RED, GL_UNSIGNED_BYTE, tempMBBuffer);
+			
+			glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessIntensity);
+			glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texMasterBrightnessIntensity[NDSDisplayID_Main][i]);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, texMBFormat, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, 0, GL_RED, GL_UNSIGNED_BYTE, tempMBBuffer);
+			
+			glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessIntensity);
+			glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texMasterBrightnessIntensity[NDSDisplayID_Touch][i]);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, texMBFormat, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, 0, GL_RED, GL_UNSIGNED_BYTE, tempMBBuffer);
+		}
+		
+		glActiveTexture(GL_TEXTURE0);
+		
+		glGenTextures(2, &this->_texDisplayPostprocessNative[0]);
+		glGenTextures(2, &this->_texDisplayPostprocessCustom[0]);
+		
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessNative[NDSDisplayID_Main]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, NULL);
+		
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessNative[NDSDisplayID_Touch]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, NULL);
+		
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Main]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, NULL);
+		
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Touch]);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, NULL);
+		
+		glGenFramebuffersEXT(2, &this->_fboDisplayNativeID[0]);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboDisplayNativeID[NDSDisplayID_Main]);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessNative[NDSDisplayID_Main], 0);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboDisplayNativeID[NDSDisplayID_Touch]);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessNative[NDSDisplayID_Touch], 0);
+		
+		glGenFramebuffersEXT(2, &this->_fboDisplayCustomID[0]);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboDisplayCustomID[NDSDisplayID_Main]);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Main], 0);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboDisplayCustomID[NDSDisplayID_Touch]);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Touch], 0);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+		
+		const ShaderSupportTier supportTier = this->_contextInfo->GetShaderSupport();
+		const bool useShader150 = this->_contextInfo->IsUsingShader150();
+		GLuint programID = 0;
+		GLint uniformTexSampler = 0;
+		
+		std::string tempFSCode;
+		
+		tempFSCode.clear();
+		tempFSCode += "#define CONVERT_COLOR_RGB666\n\n";
+		tempFSCode += FramebufferFetch_FS;
+		this->_programFetch666ConvertOnly = new OGLShaderProgram;
+		this->_programFetch666ConvertOnly->SetShaderSupport(supportTier);
+		this->_programFetch666ConvertOnly->SetVertexAndFragmentShaderOGL(FramebufferFetch_VS, tempFSCode.c_str(), false, useShader150, false);
+		programID = this->_programFetch666ConvertOnly->GetProgramID();
+		glUseProgram(programID);
+		uniformTexSampler = glGetUniformLocation(programID, "texVideo");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_Video);
+		
+		tempFSCode.clear();
+		tempFSCode += "#define CONVERT_COLOR_RGB666\n";
+		tempFSCode += "#define APPLY_MASTER_BRIGHTNESS\n\n";
+		tempFSCode += FramebufferFetch_FS;
+		this->_programFetch666WithMB = new OGLShaderProgram;
+		this->_programFetch666WithMB->SetShaderSupport(supportTier);
+		this->_programFetch666WithMB->SetVertexAndFragmentShaderOGL(FramebufferFetch_VS, tempFSCode.c_str(), false, useShader150, false);
+		programID = this->_programFetch666WithMB->GetProgramID();
+		glUseProgram(programID);
+		uniformTexSampler = glGetUniformLocation(programID, "texVideo");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_Video);
+		uniformTexSampler = glGetUniformLocation(programID, "texMasterBrightnessMode");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_MasterBrightnessMode);
+		uniformTexSampler = glGetUniformLocation(programID, "texMasterBrightnessIntensity");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_MasterBrightnessIntensity);
+		
+		tempFSCode.clear();
+		tempFSCode += "#define APPLY_MASTER_BRIGHTNESS\n\n";
+		tempFSCode += FramebufferFetch_FS;
+		this->_programFetch888WithMB = new OGLShaderProgram;
+		this->_programFetch888WithMB->SetShaderSupport(supportTier);
+		this->_programFetch888WithMB->SetVertexAndFragmentShaderOGL(FramebufferFetch_VS, tempFSCode.c_str(), false, useShader150, false);
+		programID = this->_programFetch888WithMB->GetProgramID();
+		glUseProgram(programID);
+		uniformTexSampler = glGetUniformLocation(programID, "texVideo");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_Video);
+		uniformTexSampler = glGetUniformLocation(programID, "texMasterBrightnessMode");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_MasterBrightnessMode);
+		uniformTexSampler = glGetUniformLocation(programID, "texMasterBrightnessIntensity");
+		glUniform1i(uniformTexSampler, OGLDisplayTextureUnitID_MasterBrightnessIntensity);
+		
+		glUseProgram(0);
+		
+		// Render a dummy frame using each program to force each of them to load.
+		NDSDisplayInfo dummyInfo;
+		memset(&dummyInfo, 0, sizeof(dummyInfo));
+		dummyInfo.isDisplayEnabled[NDSDisplayID_Main] = true;
+		dummyInfo.renderedWidth[NDSDisplayID_Main]   = GPU_FRAMEBUFFER_NATIVE_WIDTH;
+		dummyInfo.renderedHeight[NDSDisplayID_Main]  = GPU_FRAMEBUFFER_NATIVE_HEIGHT;
+		
+		dummyInfo.colorFormat = NDSColorFormat_BGR666_Rev;
+		dummyInfo.needConvertColorFormat[NDSDisplayID_Main] = true;
+		dummyInfo.needApplyMasterBrightness[NDSDisplayID_Main] = true;
+		dummyInfo.didPerformCustomRender[NDSDisplayID_Main] = true;
+		this->_FetchFromDisplayID_OGL(dummyInfo, NDSDisplayID_Main, this->_texDisplayAllBlack, this->_texMasterBrightnessMode[NDSDisplayID_Main][0], this->_texMasterBrightnessIntensity[NDSDisplayID_Main][0]);
+		
+		dummyInfo.colorFormat = NDSColorFormat_BGR666_Rev;
+		dummyInfo.needConvertColorFormat[NDSDisplayID_Main] = true;
+		dummyInfo.needApplyMasterBrightness[NDSDisplayID_Main] = false;
+		dummyInfo.didPerformCustomRender[NDSDisplayID_Main] = true;
+		this->_FetchFromDisplayID_OGL(dummyInfo, NDSDisplayID_Main, this->_texDisplayAllBlack, this->_texMasterBrightnessMode[NDSDisplayID_Main][0], this->_texMasterBrightnessIntensity[NDSDisplayID_Main][0]);
+		
+		dummyInfo.colorFormat = NDSColorFormat_BGR888_Rev;
+		dummyInfo.needConvertColorFormat[NDSDisplayID_Main] = false;
+		dummyInfo.needApplyMasterBrightness[NDSDisplayID_Main] = true;
+		dummyInfo.didPerformCustomRender[NDSDisplayID_Main] = false;
+		this->_FetchFromDisplayID_OGL(dummyInfo, NDSDisplayID_Main, this->_texDisplayAllBlack, this->_texMasterBrightnessMode[NDSDisplayID_Main][0], this->_texMasterBrightnessIntensity[NDSDisplayID_Main][0]);
+	}
+	
+	if ( (this->_contextInfo != NULL) && this->_contextInfo->IsShaderSupported() )
 	{
 		SetupHQnxLUTs_OGL(GL_TEXTURE0 + 1, this->_texLQ2xLUT, this->_texHQ2xLUT, this->_texHQ3xLUT, this->_texHQ4xLUT);
 	}
 }
 
-void OGLClientFetchObject::SetFetchBuffers(const NDSDisplayInfo &currentDisplayInfo)
+void OGLClientSharedData::SetFetchBuffersOGL(const NDSDisplayInfo *displayInfoList, const NDSDisplayInfo &currentDisplayInfo)
 {
-	this->GPUClientFetchObject::SetFetchBuffers(currentDisplayInfo);
-	
 #ifdef MSB_FIRST
 	this->_fetchColorFormatOGL = (currentDisplayInfo.pixelBytes == 2) ? GL_UNSIGNED_SHORT_1_5_5_5_REV : GL_UNSIGNED_INT_8_8_8_8;
 #else
@@ -4755,26 +5395,35 @@ void OGLClientFetchObject::SetFetchBuffers(const NDSDisplayInfo &currentDisplayI
 	
 	glFinish();
 	
+	if (this->_vboVideoProcTexCoordCustomID != 0)
+	{
+		this->_vtxTexCoordBufferCustom[2] = currentDisplayInfo.customWidth;
+		this->_vtxTexCoordBufferCustom[5] = currentDisplayInfo.customHeight;
+		this->_vtxTexCoordBufferCustom[6] = currentDisplayInfo.customWidth;
+		this->_vtxTexCoordBufferCustom[7] = currentDisplayInfo.customHeight;
+		
+		glBindBuffer(GL_ARRAY_BUFFER, this->_vboVideoProcTexCoordCustomID);
+		glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(this->_vtxTexCoordBufferCustom), this->_vtxTexCoordBufferCustom);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+	}
+	
+	glActiveTexture(GL_TEXTURE0);
 	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, currentDisplayInfo.framebufferPageSize * currentDisplayInfo.framebufferPageCount, currentDisplayInfo.masterFramebufferHead);
 	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 	
 	for (size_t i = 0; i < currentDisplayInfo.framebufferPageCount; i++)
 	{
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchNative[NDSDisplayID_Main][i]);
-		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[i].nativeBuffer[NDSDisplayID_Main]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, displayInfoList[i].nativeBuffer16[NDSDisplayID_Main]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchNative[NDSDisplayID_Touch][i]);
-		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[i].nativeBuffer[NDSDisplayID_Touch]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, displayInfoList[i].nativeBuffer16[NDSDisplayID_Touch]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchCustom[NDSDisplayID_Main][i]);
-		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[i].customBuffer[NDSDisplayID_Main]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, displayInfoList[i].customBuffer[NDSDisplayID_Main]);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchCustom[NDSDisplayID_Touch][i]);
-		glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[i].customBuffer[NDSDisplayID_Touch]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, displayInfoList[i].customBuffer[NDSDisplayID_Touch]);
 		
 		pthread_rwlock_wrlock(&this->_srcCloneRWLock[NDSDisplayID_Main][i]);
 		this->_srcCloneNeedsUpdate[NDSDisplayID_Main][i] = true;
@@ -4785,89 +5434,278 @@ void OGLClientFetchObject::SetFetchBuffers(const NDSDisplayInfo &currentDisplayI
 		pthread_rwlock_unlock(&this->_srcCloneRWLock[NDSDisplayID_Touch][i]);
 	}
 	
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
+	
+	if (this->_canProcessFetchOnGPU)
+	{
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Main]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, NULL);
+		
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayPostprocessCustom[NDSDisplayID_Touch]);
+		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, currentDisplayInfo.customWidth, currentDisplayInfo.customHeight, 0, GL_RGBA, this->_fetchColorFormatOGL, NULL);
+	}
 	
 	glFinish();
 }
 
-void OGLClientFetchObject::FetchFromBufferIndex(const u8 index)
+GLuint OGLClientSharedData::_FetchFromDisplayID_OGL(const NDSDisplayInfo &currentDisplayInfo, NDSDisplayID displayID, GLuint texVideoID, GLuint texMBModeID, GLuint texMBIntensityID)
 {
-	GPUClientFetchObject::FetchFromBufferIndex(index);
-	glFlush();
+	GLuint programID = 0;
+	const bool isDisplayNative = !currentDisplayInfo.didPerformCustomRender[displayID];
+	const bool needApplyMasterBrightness = currentDisplayInfo.needApplyMasterBrightness[displayID];
 	
-	GLuint texFetchMain = 0;
-	GLuint texFetchTouch = 0;
-	const NDSDisplayInfo &currentDisplayInfo = this->GetFetchDisplayInfoForBufferIndex(index);
-	const bool isMainEnabled  = currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Main];
-	const bool isTouchEnabled = currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Touch];
-	
-	if (isMainEnabled)
+	if (isDisplayNative)
 	{
-		if (!currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Main])
+		if (needApplyMasterBrightness)
 		{
-			texFetchMain = this->_texDisplayFetchNative[NDSDisplayID_Main][index];
+			programID = this->_programFetch888WithMB->GetProgramID();
 		}
 		else
 		{
-			texFetchMain = this->_texDisplayFetchCustom[NDSDisplayID_Main][index];
+			// Do nothing here. 24-bit color does not require any conversion.
 		}
 	}
-	
-	if (isTouchEnabled)
+	else
 	{
-		if (!currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Touch])
+		// Convert color while applying master brightness
+		if (needApplyMasterBrightness)
 		{
-			texFetchTouch = this->_texDisplayFetchNative[NDSDisplayID_Touch][index];
+			if (currentDisplayInfo.colorFormat == NDSColorFormat_BGR666_Rev)
+			{
+				programID = this->_programFetch666WithMB->GetProgramID();
+			}
+			else
+			{
+				programID = this->_programFetch888WithMB->GetProgramID();
+			}
 		}
-		else
+		else // Convert color only
 		{
-			texFetchTouch = this->_texDisplayFetchCustom[NDSDisplayID_Touch][index];
+			if (currentDisplayInfo.colorFormat == NDSColorFormat_BGR666_Rev)
+			{
+				programID = this->_programFetch666ConvertOnly->GetProgramID();
+			}
+			else
+			{
+				// Do nothing here. 24-bit color does not require any conversion.
+			}
 		}
 	}
 	
-	this->SetFetchTexture(NDSDisplayID_Main,  texFetchMain);
-	this->SetFetchTexture(NDSDisplayID_Touch, texFetchTouch);
+	if (programID == 0)
+	{
+		return texVideoID;
+	}
+	
+	if (needApplyMasterBrightness)
+	{
+		glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessMode);
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texMBModeID);
+		glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, GL_RED, GL_UNSIGNED_BYTE, currentDisplayInfo.masterBrightnessMode[displayID]);
+		
+		glActiveTexture(GL_TEXTURE0 + OGLDisplayTextureUnitID_MasterBrightnessIntensity);
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texMBIntensityID);
+		glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1, GL_RED, GL_UNSIGNED_BYTE, currentDisplayInfo.masterBrightnessIntensity[displayID]);
+	}
+	
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, (isDisplayNative) ? this->_fboDisplayNativeID[displayID] : this->_fboDisplayCustomID[displayID]);
+	glUseProgram(programID);
+	
+	glViewport(0, 0, (GLsizei)currentDisplayInfo.renderedWidth[displayID], (GLsizei)currentDisplayInfo.renderedHeight[displayID]);
+	glClear(GL_COLOR_BUFFER_BIT);
+	
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texVideoID);
+	
+	glBindVertexArrayDESMUME( (isDisplayNative) ? this->_vaoVideoProcNativeID : this->_vaoVideoProcCustomID );
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glBindVertexArrayDESMUME(0);
+	
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+	
+	texVideoID = (isDisplayNative) ? this->_texDisplayPostprocessNative[displayID] : this->_texDisplayPostprocessCustom[displayID];
+	return texVideoID;
 }
 
-void OGLClientFetchObject::_FetchNativeDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex)
+void OGLClientSharedData::FetchFromBufferIndexOGL(const u8 index, const NDSDisplayInfo &currentDisplayInfo)
 {
-	pthread_rwlock_wrlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
-	this->_srcCloneNeedsUpdate[displayID][bufferIndex] = true;
+	OGLFrameInfoFetch newFetchInfo;
+	newFetchInfo.sequenceNumber = currentDisplayInfo.sequenceNumber;
+	newFetchInfo.bufferIndex = currentDisplayInfo.bufferIndex;
 	
-	if (this->_useDirectToCPUFilterPipeline)
+	newFetchInfo.texID[NDSDisplayID_Main]   = this->_texDisplayAllBlack;
+	newFetchInfo.width[NDSDisplayID_Main]   = currentDisplayInfo.renderedWidth[NDSDisplayID_Main];
+	newFetchInfo.height[NDSDisplayID_Main]  = currentDisplayInfo.renderedHeight[NDSDisplayID_Main];
+	newFetchInfo.backlightIntensity[NDSDisplayID_Main] = currentDisplayInfo.backlightIntensity[NDSDisplayID_Main];
+	newFetchInfo.isNativeRender[NDSDisplayID_Main]  = !currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Main];
+	newFetchInfo.isNativeSize[NDSDisplayID_Main]    = !currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Main] || !currentDisplayInfo.isCustomSizeRequested || ((currentDisplayInfo.renderedWidth[NDSDisplayID_Main]  == GPU_FRAMEBUFFER_NATIVE_WIDTH) && (currentDisplayInfo.renderedHeight[NDSDisplayID_Main]  == GPU_FRAMEBUFFER_NATIVE_HEIGHT));
+	newFetchInfo.isDisplayEnabled[NDSDisplayID_Main]   =   currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Main];
+	newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main]  =  !currentDisplayInfo.masterBrightnessDiffersPerLine[NDSDisplayID_Main]  && (currentDisplayInfo.masterBrightnessMode[NDSDisplayID_Main][0]  == GPUMasterBrightMode_Up)   && (currentDisplayInfo.masterBrightnessIntensity[NDSDisplayID_Main][0]  >= 16);
+	newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main]  = (!currentDisplayInfo.masterBrightnessDiffersPerLine[NDSDisplayID_Main]  && (currentDisplayInfo.masterBrightnessMode[NDSDisplayID_Main][0]  == GPUMasterBrightMode_Down) && (currentDisplayInfo.masterBrightnessIntensity[NDSDisplayID_Main][0]  >= 16)) || !currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Main];
+	newFetchInfo.isDisplayProcessPossible[NDSDisplayID_Main] = currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Main] && newFetchInfo.isNativeSize[NDSDisplayID_Main] && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main];
+	newFetchInfo.srcNativeClone[NDSDisplayID_Main] = (this->_preferCPUVideoProcessing && this->_useDirectToCPUFilterPipeline && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main]) ? this->_srcNativeClone[NDSDisplayID_Main][index] : NULL;
+	
+	newFetchInfo.texID[NDSDisplayID_Touch]  = this->_texDisplayAllBlack;
+	newFetchInfo.width[NDSDisplayID_Touch]  = currentDisplayInfo.renderedWidth[NDSDisplayID_Touch];
+	newFetchInfo.height[NDSDisplayID_Touch] = currentDisplayInfo.renderedHeight[NDSDisplayID_Touch];
+	newFetchInfo.backlightIntensity[NDSDisplayID_Touch] = currentDisplayInfo.backlightIntensity[NDSDisplayID_Touch];
+	newFetchInfo.isNativeRender[NDSDisplayID_Touch] = !currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Touch];
+	newFetchInfo.isNativeSize[NDSDisplayID_Touch]   = !currentDisplayInfo.didPerformCustomRender[NDSDisplayID_Touch] || !currentDisplayInfo.isCustomSizeRequested || ((currentDisplayInfo.renderedWidth[NDSDisplayID_Touch] == GPU_FRAMEBUFFER_NATIVE_WIDTH) && (currentDisplayInfo.renderedHeight[NDSDisplayID_Touch] == GPU_FRAMEBUFFER_NATIVE_HEIGHT));
+	newFetchInfo.isDisplayEnabled[NDSDisplayID_Touch]  =   currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Touch];
+	newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch] =  !currentDisplayInfo.masterBrightnessDiffersPerLine[NDSDisplayID_Touch] && (currentDisplayInfo.masterBrightnessMode[NDSDisplayID_Touch][0] == GPUMasterBrightMode_Up)   && (currentDisplayInfo.masterBrightnessIntensity[NDSDisplayID_Touch][0] >= 16);
+	newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch] = (!currentDisplayInfo.masterBrightnessDiffersPerLine[NDSDisplayID_Touch] && (currentDisplayInfo.masterBrightnessMode[NDSDisplayID_Touch][0] == GPUMasterBrightMode_Down) && (currentDisplayInfo.masterBrightnessIntensity[NDSDisplayID_Touch][0] >= 16)) || !currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Touch];
+	newFetchInfo.isDisplayProcessPossible[NDSDisplayID_Touch] = currentDisplayInfo.isDisplayEnabled[NDSDisplayID_Touch] && newFetchInfo.isNativeSize[NDSDisplayID_Touch] && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch];
+	newFetchInfo.srcNativeClone[NDSDisplayID_Touch] = (this->_preferCPUVideoProcessing && this->_useDirectToCPUFilterPipeline && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch]) ? this->_srcNativeClone[NDSDisplayID_Touch][index] : NULL;
+	
+	if (!newFetchInfo.isDisplayEnabled[NDSDisplayID_Main] && !newFetchInfo.isDisplayEnabled[NDSDisplayID_Touch])
 	{
-		this->FetchNativeDisplayToSrcClone(displayID, bufferIndex, false);
+		pthread_rwlock_wrlock(&this->_fetchInfoRWLock);
+		this->_fetchInfo = newFetchInfo;
+		pthread_rwlock_unlock(&this->_fetchInfoRWLock);
+		return;
 	}
 	
-	pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+	if (newFetchInfo.isDisplayEnabled[NDSDisplayID_Main])
+	{
+		if (newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main])
+		{
+			newFetchInfo.texID[NDSDisplayID_Main] = this->_texDisplayAllBlack;
+		}
+		else if (newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main])
+		{
+			newFetchInfo.texID[NDSDisplayID_Main] = this->_texDisplayAllWhite;
+		}
+		else if (newFetchInfo.isNativeRender[NDSDisplayID_Main])
+		{
+			newFetchInfo.texID[NDSDisplayID_Main] = this->_texDisplayFetchNative[NDSDisplayID_Main][index];
+		}
+		else
+		{
+			newFetchInfo.texID[NDSDisplayID_Main] = this->_texDisplayFetchCustom[NDSDisplayID_Main][index];
+		}
+	}
 	
+	if (newFetchInfo.isDisplayEnabled[NDSDisplayID_Touch])
+	{
+		if (newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch])
+		{
+			newFetchInfo.texID[NDSDisplayID_Touch] = this->_texDisplayAllBlack;
+		}
+		else if (newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch])
+		{
+			newFetchInfo.texID[NDSDisplayID_Touch] = this->_texDisplayAllWhite;
+		}
+		else if (newFetchInfo.isNativeRender[NDSDisplayID_Touch])
+		{
+			newFetchInfo.texID[NDSDisplayID_Touch] = this->_texDisplayFetchNative[NDSDisplayID_Touch][index];
+		}
+		else
+		{
+			newFetchInfo.texID[NDSDisplayID_Touch] = this->_texDisplayFetchCustom[NDSDisplayID_Touch][index];
+		}
+	}
+	
+	if ( this->_preferCPUVideoProcessing || !this->_canProcessFetchOnGPU || ((newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main] || newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main]) && (newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch] || newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch])) )
+	{
+		pthread_rwlock_wrlock(&this->_fetchInfoRWLock);
+		this->_fetchInfo = newFetchInfo;
+		pthread_rwlock_unlock(&this->_fetchInfoRWLock);
+		return;
+	}
+	
+	if (newFetchInfo.isDisplayEnabled[NDSDisplayID_Main] && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Main] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Main])
+	{
+		newFetchInfo.texID[NDSDisplayID_Main] = this->_FetchFromDisplayID_OGL(currentDisplayInfo, NDSDisplayID_Main, newFetchInfo.texID[NDSDisplayID_Main], this->_texMasterBrightnessMode[NDSDisplayID_Main][index], this->_texMasterBrightnessIntensity[NDSDisplayID_Main][index]);
+	}
+	
+	if (newFetchInfo.isDisplayEnabled[NDSDisplayID_Touch] && !newFetchInfo.isDisplayAllWhite[NDSDisplayID_Touch] && !newFetchInfo.isDisplayAllBlack[NDSDisplayID_Touch])
+	{
+		newFetchInfo.texID[NDSDisplayID_Touch] = this->_FetchFromDisplayID_OGL(currentDisplayInfo, NDSDisplayID_Touch, newFetchInfo.texID[NDSDisplayID_Touch], this->_texMasterBrightnessMode[NDSDisplayID_Touch][index], this->_texMasterBrightnessIntensity[NDSDisplayID_Touch][index]);
+	}
+	
+	pthread_rwlock_wrlock(&this->_fetchInfoRWLock);
+	this->_fetchInfo = newFetchInfo;
+	pthread_rwlock_unlock(&this->_fetchInfoRWLock);
+}
+
+void OGLClientSharedData::FetchNativeDisplayByID_OGL(const NDSDisplayInfo *displayInfoList, const NDSDisplayID displayID, const u8 bufferIndex)
+{
+	const bool isDisplayAllWhite =  !displayInfoList[bufferIndex].masterBrightnessDiffersPerLine[displayID] && (displayInfoList[bufferIndex].masterBrightnessMode[displayID][0] == GPUMasterBrightMode_Up)   && (displayInfoList[bufferIndex].masterBrightnessIntensity[displayID][0] >= 16);
+	const bool isDisplayAllBlack = (!displayInfoList[bufferIndex].masterBrightnessDiffersPerLine[displayID] && (displayInfoList[bufferIndex].masterBrightnessMode[displayID][0] == GPUMasterBrightMode_Down) && (displayInfoList[bufferIndex].masterBrightnessIntensity[displayID][0] >= 16)) || !displayInfoList[bufferIndex].isDisplayEnabled[displayID];
+	
+	if (isDisplayAllWhite || isDisplayAllBlack)
+	{
+		return;
+	}
+	
+	if (this->_preferCPUVideoProcessing || !this->_canProcessFetchOnGPU)
+	{
+		// Postprocess on the CPU before applying CPU-based filters or uploading to the GPU.
+		GPU->PostprocessDisplay(displayID, ((NDSDisplayInfo *)displayInfoList)[bufferIndex]);
+		
+		if (this->_useDirectToCPUFilterPipeline)
+		{
+			pthread_rwlock_wrlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+			this->_srcCloneNeedsUpdate[displayID][bufferIndex] = true;
+			this->FetchNativeDisplayToSrcClone(displayInfoList, displayID, bufferIndex, false);
+			pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+		}
+	}
+	
+	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchNative[displayID][bufferIndex]);
-	glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[bufferIndex].nativeBuffer[displayID]);
+	glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, displayInfoList[bufferIndex].nativeBuffer16[displayID]);
 }
 
-void OGLClientFetchObject::_FetchCustomDisplayByID(const NDSDisplayID displayID, const u8 bufferIndex)
+void OGLClientSharedData::FetchCustomDisplayByID_OGL(const NDSDisplayInfo *displayInfoList, const NDSDisplayID displayID, const u8 bufferIndex)
 {
+	const bool isDisplayAllWhite =  !displayInfoList[bufferIndex].masterBrightnessDiffersPerLine[displayID] && (displayInfoList[bufferIndex].masterBrightnessMode[displayID][0] == GPUMasterBrightMode_Up)   && (displayInfoList[bufferIndex].masterBrightnessIntensity[displayID][0] >= 16);
+	const bool isDisplayAllBlack = (!displayInfoList[bufferIndex].masterBrightnessDiffersPerLine[displayID] && (displayInfoList[bufferIndex].masterBrightnessMode[displayID][0] == GPUMasterBrightMode_Down) && (displayInfoList[bufferIndex].masterBrightnessIntensity[displayID][0] >= 16)) || !displayInfoList[bufferIndex].isDisplayEnabled[displayID];
+	
+	if (isDisplayAllWhite || isDisplayAllBlack)
+	{
+		return;
+	}
+	
+	if (this->_preferCPUVideoProcessing || !this->_canProcessFetchOnGPU)
+	{
+		// Postprocess on the CPU before applying CPU-based filters or uploading to the GPU.
+		GPU->PostprocessDisplay(displayID, ((NDSDisplayInfo *)displayInfoList)[bufferIndex]);
+		
+		bool isNativeSize = !displayInfoList[bufferIndex].didPerformCustomRender[displayID] || !displayInfoList[bufferIndex].isCustomSizeRequested || ((displayInfoList[bufferIndex].renderedWidth[displayID] == GPU_FRAMEBUFFER_NATIVE_WIDTH) && (displayInfoList[bufferIndex].renderedHeight[displayID] == GPU_FRAMEBUFFER_NATIVE_HEIGHT));
+		if (isNativeSize && this->_useDirectToCPUFilterPipeline)
+		{
+			pthread_rwlock_wrlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+			this->_srcCloneNeedsUpdate[displayID][bufferIndex] = true;
+			this->FetchCustomDisplayToSrcClone(displayInfoList, displayID, bufferIndex, false);
+			pthread_rwlock_unlock(&this->_srcCloneRWLock[displayID][bufferIndex]);
+		}
+	}
+	
+	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texDisplayFetchCustom[displayID][bufferIndex]);
-	glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, this->_fetchDisplayInfo[bufferIndex].customWidth, this->_fetchDisplayInfo[bufferIndex].customHeight, GL_RGBA, this->_fetchColorFormatOGL, this->_fetchDisplayInfo[bufferIndex].customBuffer[displayID]);
-}
-
-GLuint OGLClientFetchObject::GetFetchTexture(const NDSDisplayID displayID)
-{
-	return this->_texFetch[displayID];
-}
-
-void OGLClientFetchObject::SetFetchTexture(const NDSDisplayID displayID, GLuint texID)
-{
-	this->_texFetch[displayID] = texID;
+	glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, displayInfoList[bufferIndex].customWidth, displayInfoList[bufferIndex].customHeight, GL_RGBA, this->_fetchColorFormatOGL, displayInfoList[bufferIndex].customBuffer[displayID]);
 }
 
 #pragma mark -
 
-OGLVideoOutput::OGLVideoOutput()
+OGLDisplayPresenter::OGLDisplayPresenter()
+{
+	__InstanceInit();
+}
+
+OGLDisplayPresenter::OGLDisplayPresenter(const ClientDisplayPresenterProperties &cdpp) : ClientDisplay3DPresenter(cdpp)
+{
+	__InstanceInit();
+}
+
+void OGLDisplayPresenter::__InstanceInit()
 {
 	_contextInfo = NULL;
-	_viewportWidth = GPU_FRAMEBUFFER_NATIVE_WIDTH;
-	_viewportHeight = GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2;
+	_viewportWidth  = (GLsizei)(_propsApplied.viewportActualWidth  + 0.0001);
+	_viewportHeight = (GLsizei)(_propsApplied.viewportActualHeight + 0.0001);
 	_needUpdateViewport = true;
 	_hasOGLPixelScaler = false;
 	
@@ -4875,17 +5713,16 @@ OGLVideoOutput::OGLVideoOutput()
 	_texCPUFilterDstID[NDSDisplayID_Touch] = 0;
 	_fboFrameCopyID = 0;
 	
-	_processedFrameInfo.bufferIndex = 0;
 	_processedFrameInfo.texID[NDSDisplayID_Main]  = 0;
 	_processedFrameInfo.texID[NDSDisplayID_Touch] = 0;
-	_processedFrameInfo.isMainDisplayProcessed = false;
-	_processedFrameInfo.isTouchDisplayProcessed = false;
+	_processedFrameInfo.backlightIntensity[NDSDisplayID_Main]  = 1.0f;
+	_processedFrameInfo.backlightIntensity[NDSDisplayID_Touch] = 1.0f;
 	
 	_layerList = new std::vector<OGLVideoLayer *>;
 	_layerList->reserve(8);
 }
 
-OGLVideoOutput::~OGLVideoOutput()
+OGLDisplayPresenter::~OGLDisplayPresenter()
 {
 	if (this->_layerList != NULL)
 	{
@@ -4902,17 +5739,17 @@ OGLVideoOutput::~OGLVideoOutput()
 	glDeleteTextures(2, this->_texCPUFilterDstID);
 }
 
-void OGLVideoOutput::_UpdateNormalSize()
+void OGLDisplayPresenter::_UpdateNormalSize()
 {
 	this->GetDisplayLayer()->SetNeedsUpdateVertices();
 }
 
-void OGLVideoOutput::_UpdateOrder()
+void OGLDisplayPresenter::_UpdateOrder()
 {
 	this->GetDisplayLayer()->SetNeedsUpdateVertices();
 }
 
-void OGLVideoOutput::_UpdateRotation()
+void OGLDisplayPresenter::_UpdateRotation()
 {
 	for (size_t i = 0; i < _layerList->size(); i++)
 	{
@@ -4921,17 +5758,17 @@ void OGLVideoOutput::_UpdateRotation()
 	}
 }
 
-void OGLVideoOutput::_UpdateClientSize()
+void OGLDisplayPresenter::_UpdateClientSize()
 {
-	this->_viewportWidth  = (GLsizei)(this->_renderProperty.clientWidth  + 0.0001);
-	this->_viewportHeight = (GLsizei)(this->_renderProperty.clientHeight + 0.0001);
+	this->_viewportWidth  = (GLsizei)(this->_propsApplied.viewportActualWidth  + 0.0001);
+	this->_viewportHeight = (GLsizei)(this->_propsApplied.viewportActualHeight + 0.0001);
 	this->_needUpdateViewport = true;
 	
 	this->GetHUDLayer()->SetNeedsUpdateVertices();
 	this->ClientDisplay3DPresenter::_UpdateClientSize();
 }
 
-void OGLVideoOutput::_UpdateViewScale()
+void OGLDisplayPresenter::_UpdateViewScale()
 {
 	this->ClientDisplay3DPresenter::_UpdateViewScale();
 	
@@ -4942,7 +5779,7 @@ void OGLVideoOutput::_UpdateViewScale()
 	}
 }
 
-void OGLVideoOutput::_UpdateViewport()
+void OGLDisplayPresenter::_UpdateViewport()
 {
 	glViewport(0, 0, this->_viewportWidth, this->_viewportHeight);
 	
@@ -4953,12 +5790,17 @@ void OGLVideoOutput::_UpdateViewport()
 	}
 }
 
-void OGLVideoOutput::_LoadNativeDisplayByID(const NDSDisplayID displayID)
+void OGLDisplayPresenter::_LoadNativeDisplayByID(const NDSDisplayID displayID)
 {
 	this->GetDisplayLayer()->LoadNativeDisplayByID_OGL(displayID);
 }
 
-void OGLVideoOutput::_ResizeCPUPixelScaler(const VideoFilterTypeID filterID)
+void OGLDisplayPresenter::_LoadCustomDisplayByID(const NDSDisplayID displayID)
+{
+	this->GetDisplayLayer()->LoadCustomDisplayByID_OGL(displayID);
+}
+
+void OGLDisplayPresenter::_ResizeCPUPixelScaler(const VideoFilterTypeID filterID)
 {
 	const VideoFilterAttributes newFilterAttr = VideoFilter::GetAttributesByID(filterID);
 	
@@ -4966,62 +5808,53 @@ void OGLVideoOutput::_ResizeCPUPixelScaler(const VideoFilterTypeID filterID)
 	
 	this->ClientDisplay3DPresenter::_ResizeCPUPixelScaler(filterID);
 	
-	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, this->_vfMasterDstBufferSize, this->_vfMasterDstBuffer);
+	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, (GLsizei)this->_vfMasterDstBufferSize, this->_vfMasterDstBuffer);
 	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 	
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texCPUFilterDstID[NDSDisplayID_Main]);
-	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, this->_vf[NDSDisplayID_Main]->GetSrcWidth()  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide, this->_vf[NDSDisplayID_Main]->GetSrcWidth()  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Main]->GetDstBufferPtr());
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, (GLsizei)(this->_vf[NDSDisplayID_Main]->GetSrcWidth()  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide), (GLsizei)(this->_vf[NDSDisplayID_Main]->GetSrcWidth()  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide), 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Main]->GetDstBufferPtr());
 	
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texCPUFilterDstID[NDSDisplayID_Touch]);
-	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, this->_vf[NDSDisplayID_Touch]->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide, this->_vf[NDSDisplayID_Touch]->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Touch]->GetDstBufferPtr());
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, (GLsizei)(this->_vf[NDSDisplayID_Touch]->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide), (GLsizei)(this->_vf[NDSDisplayID_Touch]->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide), 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Touch]->GetDstBufferPtr());
 	
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	
 	glFinish();
 }
 
-OGLContextInfo* OGLVideoOutput::GetContextInfo()
+OGLContextInfo* OGLDisplayPresenter::GetContextInfo()
 {
 	return this->_contextInfo;
 }
 
-void OGLVideoOutput::Init()
+void OGLDisplayPresenter::Init()
 {
 	this->_canFilterOnGPU = ( this->_contextInfo->IsShaderSupported() && this->_contextInfo->IsFBOSupported() );
-	this->_filtersPreferGPU = this->_canFilterOnGPU;
+	this->_filtersPreferGPU = true;
 	this->_willFilterOnGPU = false;
 	
-	for (size_t i = 0; i < _layerList->size(); i++)
+	std::vector<bool> wasPreviouslyVisibleList;
+	for (size_t i = 0; i < this->_layerList->size(); i++)
 	{
-		delete (*_layerList)[i];
+		wasPreviouslyVisibleList.push_back( (*this->_layerList)[i]->IsVisible() );
+		delete (*this->_layerList)[i];
 	}
 	
 	this->_layerList->clear();
 	this->_layerList->push_back(new OGLDisplayLayer(this));
 	this->_layerList->push_back(new OGLHUDLayer(this));
 	
-	// Render State Setup (common to both shaders and fixed-function pipeline)
-	glEnable(GL_BLEND);
-	glDisable(GL_DEPTH_TEST);
-	glDisable(GL_DITHER);
-	glDisable(GL_STENCIL_TEST);
-	
-	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-	
-	// Set up fixed-function pipeline render states.
-	if (!this->_contextInfo->IsShaderSupported())
+	for (size_t i = 0; i < wasPreviouslyVisibleList.size(); i++)
 	{
-		glDisable(GL_ALPHA_TEST);
-		glDisable(GL_LIGHTING);
-		glDisable(GL_FOG);
-		glEnable(GL_TEXTURE_RECTANGLE_ARB);
+		(*this->_layerList)[i]->SetVisibility(wasPreviouslyVisibleList[i]);
 	}
 	
-	// Set up clear attributes
-	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	this->PrerenderStateSetupOGL();
 	
 	// Set up textures
-	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, this->_vfMasterDstBufferSize, this->_vfMasterDstBuffer);
+	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, (GLsizei)this->_vfMasterDstBufferSize, this->_vfMasterDstBuffer);
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 	
 	glGenTextures(2, this->_texCPUFilterDstID);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texCPUFilterDstID[NDSDisplayID_Main]);
@@ -5029,30 +5862,34 @@ void OGLVideoOutput::Init()
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, this->_vf[NDSDisplayID_Main]->GetDstWidth(),  this->_vf[NDSDisplayID_Main]->GetDstHeight(),  0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Main]->GetDstBufferPtr());
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, (GLsizei)this->_vf[NDSDisplayID_Main]->GetDstWidth(),  (GLsizei)this->_vf[NDSDisplayID_Main]->GetDstHeight(),  0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Main]->GetDstBufferPtr());
 	
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texCPUFilterDstID[NDSDisplayID_Touch]);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_SHARED_APPLE);
-	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, this->_vf[NDSDisplayID_Touch]->GetDstWidth(), this->_vf[NDSDisplayID_Touch]->GetDstHeight(), 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Touch]->GetDstBufferPtr());
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, (GLsizei)this->_vf[NDSDisplayID_Touch]->GetDstWidth(), (GLsizei)this->_vf[NDSDisplayID_Touch]->GetDstHeight(), 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, this->_vf[NDSDisplayID_Touch]->GetDstBufferPtr());
 	
+	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	
-	glGenFramebuffersEXT(1, &this->_fboFrameCopyID);
+	if (this->_contextInfo->IsFBOSupported())
+	{
+		glGenFramebuffersEXT(1, &this->_fboFrameCopyID);
+	}
 }
 
-void OGLVideoOutput::SetOutputFilter(const OutputFilterTypeID filterID)
+void OGLDisplayPresenter::SetOutputFilter(const OutputFilterTypeID filterID)
 {
 	this->_outputFilter = this->GetDisplayLayer()->SetOutputFilterOGL(filterID);
 	this->GetDisplayLayer()->SetNeedsUpdateRotationScale();
 	this->_needUpdateViewport = true;
 }
 
-void OGLVideoOutput::SetPixelScaler(const VideoFilterTypeID filterID)
+void OGLDisplayPresenter::SetPixelScaler(const VideoFilterTypeID filterID)
 {
 	this->ClientDisplay3DPresenter::SetPixelScaler(filterID);
 	
@@ -5060,49 +5897,49 @@ void OGLVideoOutput::SetPixelScaler(const VideoFilterTypeID filterID)
 	this->_willFilterOnGPU = (this->GetFiltersPreferGPU()) ? this->_hasOGLPixelScaler : false;
 }
 
-void OGLVideoOutput::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, const size_t glyphTileSize, GlyphInfo *glyphInfo)
+void OGLDisplayPresenter::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, const size_t glyphTileSize, GlyphInfo *glyphInfo)
 {
 	this->GetHUDLayer()->CopyHUDFont(fontFace, glyphSize, glyphTileSize, glyphInfo);
 }
 
-void OGLVideoOutput::SetHUDVisibility(const bool visibleState)
+void OGLDisplayPresenter::SetHUDVisibility(const bool visibleState)
 {
 	this->GetHUDLayer()->SetVisibility(visibleState);
 	this->ClientDisplay3DPresenter::SetHUDVisibility(visibleState);
 }
 
-void OGLVideoOutput::SetFiltersPreferGPU(const bool preferGPU)
+void OGLDisplayPresenter::SetFiltersPreferGPU(const bool preferGPU)
 {
 	this->_filtersPreferGPU = preferGPU;
 	this->_willFilterOnGPU = (preferGPU) ? this->_hasOGLPixelScaler : false;
 }
 
-GLuint OGLVideoOutput::GetTexCPUFilterDstID(const NDSDisplayID displayID) const
+GLuint OGLDisplayPresenter::GetTexCPUFilterDstID(const NDSDisplayID displayID) const
 {
 	return this->_texCPUFilterDstID[displayID];
 }
 
-GLsizei OGLVideoOutput::GetViewportWidth()
+GLsizei OGLDisplayPresenter::GetViewportWidth()
 {
 	return this->_viewportWidth;
 }
 
-GLsizei OGLVideoOutput::GetViewportHeight()
+GLsizei OGLDisplayPresenter::GetViewportHeight()
 {
 	return this->_viewportHeight;
 }
 
-OGLDisplayLayer* OGLVideoOutput::GetDisplayLayer()
+OGLDisplayLayer* OGLDisplayPresenter::GetDisplayLayer()
 {
 	return (OGLDisplayLayer *)this->_layerList->at(0);
 }
 
-OGLHUDLayer* OGLVideoOutput::GetHUDLayer()
+OGLHUDLayer* OGLDisplayPresenter::GetHUDLayer()
 {
 	return (OGLHUDLayer *)this->_layerList->at(1);
 }
 
-void OGLVideoOutput::ProcessDisplays()
+void OGLDisplayPresenter::ProcessDisplays()
 {
 	OGLDisplayLayer *displayLayer = this->GetDisplayLayer();
 	if (displayLayer->IsVisible())
@@ -5111,8 +5948,13 @@ void OGLVideoOutput::ProcessDisplays()
 	}
 }
 
-void OGLVideoOutput::CopyFrameToBuffer(uint32_t *dstBuffer)
+void OGLDisplayPresenter::CopyFrameToBuffer(Color4u8 *dstBuffer)
 {
+	if (!this->_contextInfo->IsFBOSupported())
+	{
+		return;
+	}
+	
 	GLuint texFrameCopyID = 0;
 	
 	glGenTextures(1, &texFrameCopyID);
@@ -5130,9 +5972,9 @@ void OGLVideoOutput::CopyFrameToBuffer(uint32_t *dstBuffer)
 	this->RenderFrameOGL(true);
 	
 #ifdef MSB_FIRST
-	glReadPixels(0, 0, this->_renderProperty.clientWidth, this->_renderProperty.clientHeight, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, dstBuffer);
+	glReadPixels(0, 0, this->_propsApplied.viewportActualWidth, this->_propsApplied.viewportActualHeight, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, dstBuffer);
 #else
-	glReadPixels(0, 0, this->_renderProperty.clientWidth, this->_renderProperty.clientHeight, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, dstBuffer);
+	glReadPixels(0, 0, this->_propsApplied.viewportActualWidth, this->_propsApplied.viewportActualHeight, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, dstBuffer);
 #endif
 	
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
@@ -5142,7 +5984,43 @@ void OGLVideoOutput::CopyFrameToBuffer(uint32_t *dstBuffer)
 	this->_needUpdateViewport = true;
 }
 
-void OGLVideoOutput::RenderFrameOGL(bool isRenderingFlipped)
+void OGLDisplayPresenter::PrerenderStateSetupOGL()
+{
+	// If the context is managed by us, then setting all of OpenGL's states
+	// once at initialization time should be enough.
+	//
+	// But if the context is managed by a third party, then this method can
+	// be manually called before rendering the video output if necessary.
+	//
+	// The most notable state here is enabling blending, which HUD rendering
+	// requires.
+	
+	// Render State Setup (common to both shaders and fixed-function pipeline)
+	glDisable(GL_BLEND); // The display layer can disable this, but the HUD layer needs this enabled.
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_DITHER);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_SCISSOR_TEST);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	
+	// Set up fixed-function pipeline render states.
+	if (!this->_contextInfo->IsShaderSupported())
+	{
+		glDisable(GL_ALPHA_TEST);
+		glDisable(GL_LIGHTING);
+		glDisable(GL_FOG);
+		
+		// Note that in fixed-function mode, you can only enable GL_TEXTURE_2D or
+		// GL_TEXTURE_RECTANGLE_ARB at any one time, but you cannot have both enabled
+		// at the same time. The display layer requires GL_TEXTURE_RECTANGLE_ARB
+		// enabled, while the HUD layer requires GL_TEXTURE_2D enabled.
+		glDisable(GL_TEXTURE_2D);
+		glDisable(GL_TEXTURE_RECTANGLE_ARB);
+	}
+}
+
+void OGLDisplayPresenter::RenderFrameOGL(bool isRenderingFlipped)
 {
 	if (this->_needUpdateViewport)
 	{
@@ -5163,29 +6041,14 @@ void OGLVideoOutput::RenderFrameOGL(bool isRenderingFlipped)
 	}
 }
 
-const OGLProcessedFrameInfo& OGLVideoOutput::GetProcessedFrameInfo()
+const OGLFrameInfoProcessed& OGLDisplayPresenter::GetFrameInfoProcessed()
 {
 	return this->_processedFrameInfo;
 }
 
-void OGLVideoOutput::SetProcessedFrameInfo(const OGLProcessedFrameInfo &processedInfo)
+void OGLDisplayPresenter::SetFrameInfoProcessed(const OGLFrameInfoProcessed &processedInfo)
 {
 	this->_processedFrameInfo = processedInfo;
-}
-
-void OGLVideoOutput::WriteLockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	// Do nothing. This is implementation dependent.
-}
-
-void OGLVideoOutput::ReadLockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	// Do nothing. This is implementation dependent.
-}
-
-void OGLVideoOutput::UnlockEmuFramebuffer(const uint8_t bufferIndex)
-{
-	// Do nothing. This is implementation dependent.
 }
 
 #pragma mark -
@@ -5303,8 +6166,8 @@ void OGLFilter::SetSrcSizeOGL(GLsizei w, GLsizei h)
 	this->_dstHeight = this->_srcHeight * this->_scale;
 	
 	this->_texCoordBuffer[2] = w;
-	this->_texCoordBuffer[4] = w;
-	this->_texCoordBuffer[5] = h;
+	this->_texCoordBuffer[5] = w;
+	this->_texCoordBuffer[6] = h;
 	this->_texCoordBuffer[7] = h;
 	
 	glBindBuffer(GL_ARRAY_BUFFER, this->_vboTexCoordID);
@@ -5346,6 +6209,16 @@ void OGLFilter::SetScaleOGL(GLfloat scale, void *buffer)
 	}
 }
 
+GLsizei OGLFilter::GetDstWidth() const
+{
+	return this->_dstWidth;
+}
+
+GLsizei OGLFilter::GetDstHeight() const
+{
+	return this->_dstHeight;
+}
+
 GLuint OGLFilter::RunFilterOGL(GLuint srcTexID)
 {
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboID);
@@ -5374,7 +6247,7 @@ void OGLFilter::DownloadDstBufferOGL(uint32_t *dstBuffer, size_t lineOffset, siz
 	}
 	
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, this->_fboID);
-	glReadPixels(0, lineOffset, this->_dstWidth, readLineCount, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, dstBuffer);
+	glReadPixels(0, (GLint)lineOffset, this->_dstWidth, (GLsizei)readLineCount, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, dstBuffer);
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
 }
 
@@ -5395,7 +6268,7 @@ OGLFilterDeposterize::OGLFilterDeposterize(GLsizei srcWidth, GLsizei srcHeight, 
 	
 	_program->SetShaderSupport(theTier);
 	_program->SetVertexShaderOGL(Sample3x3_VertShader_110, false, useShader150);
-	_program->SetFragmentShaderOGL(FilterDeposterizeFragShader_110, useShader150);
+	_program->SetFragmentShaderOGL(FilterDeposterizeFragShader_110, useShader150, false);
 }
 
 OGLFilterDeposterize::~OGLFilterDeposterize()
@@ -5460,7 +6333,6 @@ GLuint OGLFilterDeposterize::RunFilterOGL(GLuint srcTexID)
 
 OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imageHeight, GLsizei viewportWidth, GLsizei viewportHeight)
 {
-	_needUploadVertices = true;
 	_useDeposterize = false;
 	
 	_normalWidth = imageWidth;
@@ -5470,14 +6342,32 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	
 	_vf = new VideoFilter(_normalWidth, _normalHeight, VideoFilterTypeID_None, 0);
 	
-	_vfMasterDstBuffer = (uint32_t *)malloc_alignedPage(_vf->GetDstWidth() * _vf->GetDstHeight() * sizeof(uint32_t));
+	const GLsizei dstBufferSize = (GLsizei)(_vf->GetDstWidth() * _vf->GetDstHeight() * sizeof(uint32_t));
+	_vfMasterDstBuffer = (uint32_t *)malloc_alignedPage(dstBufferSize);
 	_vf->SetDstBufferPtr(_vfMasterDstBuffer);
+	glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, dstBufferSize, _vfMasterDstBuffer);
 	
 	_displayTexFilter = GL_NEAREST;
 	glViewport(0, 0, _viewportWidth, _viewportHeight);
 	
-	UpdateVertices();
 	UpdateTexCoords(_vf->GetDstWidth(), _vf->GetDstHeight());
+	
+	// Render State Setup (common to both shaders and fixed-function pipeline)
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_DITHER);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	
+	// Set up fixed-function pipeline render states.
+	if (!contextInfo->IsShaderSupported())
+	{
+		glDisable(GL_ALPHA_TEST);
+		glDisable(GL_LIGHTING);
+		glDisable(GL_FOG);
+		glEnable(GL_TEXTURE_RECTANGLE_ARB);
+	}
 	
 	// Set up textures
 	glGenTextures(1, &_texCPUFilterDstID);
@@ -5491,24 +6381,32 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_STORAGE_HINT_APPLE, GL_STORAGE_CACHED_APPLE);
 	
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, _texVideoInputDataID);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, _vf->GetSrcWidth(), _vf->GetSrcHeight(), 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, _vf->GetSrcBufferPtr());
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, (GLsizei)_vf->GetSrcWidth(), (GLsizei)_vf->GetSrcHeight(), 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, _vf->GetSrcBufferPtr());
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	
-	// Set up VBOs
-	glGenBuffersARB(1, &_vboVertexID);
-	glGenBuffersARB(1, &_vboTexCoordID);
+	const GLint vtxBuffer[8] = {
+		(GLint)(-_normalWidth/2.0), (GLint)( _normalHeight/2.0),
+		(GLint)( _normalWidth/2.0), (GLint)( _normalHeight/2.0),
+		(GLint)(-_normalWidth/2.0), (GLint)(-_normalHeight/2.0),
+		(GLint)( _normalWidth/2.0), (GLint)(-_normalHeight/2.0)
+	};
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, sizeof(_vtxBuffer), _vtxBuffer, GL_STATIC_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, sizeof(_texCoordBuffer), _texCoordBuffer, GL_STATIC_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
+	// Set up VBOs
+	glGenBuffers(1, &_vboVertexID);
+	glGenBuffers(1, &_vboTexCoordID);
+	
+	glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vtxBuffer), vtxBuffer, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(_texCoordBuffer), _texCoordBuffer, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	
 	// Set up VAO
 	glGenVertexArraysDESMUME(1, &_vaoMainStatesID);
@@ -5516,9 +6414,9 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	
 	if (contextInfo->IsShaderSupported())
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
 		glVertexAttribPointer(OGLVertexAttributeID_Position, 2, GL_INT, GL_FALSE, 0, 0);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
 		glVertexAttribPointer(OGLVertexAttributeID_TexCoord0, 2, GL_FLOAT, GL_FALSE, 0, 0);
 		
 		glEnableVertexAttribArray(OGLVertexAttributeID_Position);
@@ -5526,9 +6424,9 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	}
 	else
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
 		glVertexPointer(2, GL_INT, 0, 0);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
 		glTexCoordPointer(2, GL_FLOAT, 0, 0);
 		
 		glEnableClientState(GL_VERTEX_ARRAY);
@@ -5547,7 +6445,7 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	{
 		_finalOutputProgram = new OGLShaderProgram;
 		_finalOutputProgram->SetShaderSupport(_shaderSupport);
-		_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150);
+		_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150, false);
 		
 		const GLuint finalOutputProgramID = _finalOutputProgram->GetProgramID();
 		glUseProgram(finalOutputProgramID);
@@ -5566,12 +6464,12 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	_canUseShaderBasedFilters = (contextInfo->IsShaderSupported() && contextInfo->IsFBOSupported());
 	if (_canUseShaderBasedFilters)
 	{
-		_filterDeposterize = new OGLFilterDeposterize(_vf->GetSrcWidth(), _vf->GetSrcHeight(), _shaderSupport, _useShader150);
+		_filterDeposterize = new OGLFilterDeposterize((GLsizei)_vf->GetSrcWidth(), (GLsizei)_vf->GetSrcHeight(), _shaderSupport, _useShader150);
 		
-		_shaderFilter = new OGLFilter(_vf->GetSrcWidth(), _vf->GetSrcHeight(), 1);
+		_shaderFilter = new OGLFilter((GLsizei)_vf->GetSrcWidth(), (GLsizei)_vf->GetSrcHeight(), 1);
 		OGLShaderProgram *shaderFilterProgram = _shaderFilter->GetProgram();
 		shaderFilterProgram->SetShaderSupport(_shaderSupport);
-		shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150);
+		shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150, false);
 		
 		SetupHQnxLUTs_OGL(GL_TEXTURE0 + 1, _texLQ2xLUT, _texHQ2xLUT, _texHQ3xLUT, _texHQ4xLUT);
 	}
@@ -5582,7 +6480,7 @@ OGLImage::OGLImage(OGLContextInfo *contextInfo, GLsizei imageWidth, GLsizei imag
 	}
 	
 	_useShaderBasedPixelScaler = false;
-	_filtersPreferGPU = true;
+	_filtersPreferGPU = _canUseShaderBasedFilters && _canUseShaderOutput;
 	_outputFilter = OutputFilterTypeID_Bilinear;
 }
 
@@ -5594,8 +6492,8 @@ OGLImage::~OGLImage()
 		_isVAOPresent = false;
 	}
 	
-	glDeleteBuffersARB(1, &this->_vboVertexID);
-	glDeleteBuffersARB(1, &this->_vboTexCoordID);
+	glDeleteBuffers(1, &this->_vboVertexID);
+	glDeleteBuffers(1, &this->_vboTexCoordID);
 	glDeleteTextures(1, &this->_texCPUFilterDstID);
 	glDeleteTextures(1, &this->_texVideoInputDataID);
 	
@@ -5613,7 +6511,7 @@ OGLImage::~OGLImage()
 	}
 	
 	delete this->_vf;
-	free(_vfMasterDstBuffer);
+	free_aligned(_vfMasterDstBuffer);
 }
 
 bool OGLImage::GetFiltersPreferGPU()
@@ -5637,19 +6535,6 @@ void OGLImage::SetSourceDeposterize(bool useDeposterize)
 	this->_useDeposterize = (this->_canUseShaderBasedFilters) ? useDeposterize : false;
 }
 
-void OGLImage::UpdateVertices()
-{
-	const GLint w = this->_normalWidth;
-	const GLint h = this->_normalHeight;
-	
-	_vtxBuffer[0] = -w/2;	_vtxBuffer[1] =  h/2;
-	_vtxBuffer[2] =  w/2;	_vtxBuffer[3] =  h/2;
-	_vtxBuffer[4] = -w/2;	_vtxBuffer[5] = -h/2;
-	_vtxBuffer[6] =  w/2;	_vtxBuffer[7] = -h/2;
-	
-	this->_needUploadVertices = true;
-}
-
 void OGLImage::UpdateTexCoords(GLfloat s, GLfloat t)
 {
 	_texCoordBuffer[0] = 0.0f;	_texCoordBuffer[1] = 0.0f;
@@ -5669,49 +6554,6 @@ void OGLImage::GetNormalSize(double &w, double &h) const
 	h = this->_normalHeight;
 }
 
-void OGLImage::UploadVerticesOGL()
-{
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboVertexID);
-	glBufferSubDataARB(GL_ARRAY_BUFFER_ARB, 0, sizeof(this->_vtxBuffer), this->_vtxBuffer);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
-	this->_needUploadVertices = false;
-}
-
-void OGLImage::UploadTexCoordsOGL()
-{
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboTexCoordID);
-	glBufferSubDataARB(GL_ARRAY_BUFFER_ARB, 0, sizeof(this->_texCoordBuffer), this->_texCoordBuffer);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
-}
-
-void OGLImage::UploadTransformationOGL()
-{
-	const double w = this->_viewportWidth;
-	const double h = this->_viewportHeight;
-	const GLdouble s = ClientDisplayPresenter::GetMaxScalarWithinBounds(this->_normalWidth, this->_normalHeight, w, h);
-	
-	if (this->_canUseShaderOutput)
-	{
-		glUniform2f(this->_uniformViewSize, w, h);
-		glUniform1f(this->_uniformAngleDegrees, 0.0f);
-		glUniform1f(this->_uniformScalar, s);
-		glUniform1i(this->_uniformRenderFlipped, GL_FALSE);
-	}
-	else
-	{
-		glMatrixMode(GL_PROJECTION);
-		glLoadIdentity();
-		glOrtho(-w/2.0, -w/2.0 + w, -h/2.0, -h/2.0 + h, -1.0, 1.0);
-		
-		glMatrixMode(GL_MODELVIEW);
-		glLoadIdentity();
-		glRotatef(0.0f, 0.0f, 0.0f, 1.0f);
-		glScalef(s, s, 1.0f);
-	}
-	
-	glViewport(0, 0, this->_viewportWidth, this->_viewportHeight);
-}
-
 int OGLImage::GetOutputFilter()
 {
 	return this->_outputFilter;
@@ -5728,11 +6570,11 @@ void OGLImage::SetOutputFilterOGL(const int filterID)
 		switch (filterID)
 		{
 			case OutputFilterTypeID_NearestNeighbor:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150, false);
 				break;
 				
 			case OutputFilterTypeID_Bilinear:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150, false);
 				this->_displayTexFilter = GL_LINEAR;
 				break;
 				
@@ -5740,11 +6582,11 @@ void OGLImage::SetOutputFilterOGL(const int filterID)
 			{
 				if (this->_shaderSupport == ShaderSupport_BottomTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicBSplineFastFragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicBSplineFastFragShader_110, false, _useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicBSplineFragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicBSplineFragShader_110, false, _useShader150, false);
 				}
 				break;
 			}
@@ -5753,38 +6595,38 @@ void OGLImage::SetOutputFilterOGL(const int filterID)
 			{
 				if (this->_shaderSupport == ShaderSupport_BottomTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicMitchellNetravaliFastFragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicMitchellNetravaliFastFragShader_110, false, _useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicMitchellNetravaliFragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicMitchellNetravaliFragShader_110, false, _useShader150, false);
 				}
 				break;
 			}
 				
 			case OutputFilterTypeID_Lanczos2:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos2FragShader_110, false, _useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos2FragShader_110, false, _useShader150, false);
 				break;
 				
 			case OutputFilterTypeID_Lanczos3:
 			{
 				if (this->_shaderSupport >= ShaderSupport_HighTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample6x6Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample6x6Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150, false);
 				}
 				else if (this->_shaderSupport >= ShaderSupport_MidTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample5x5Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample5x5Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos3FragShader_110, false, _useShader150, false);
 				}
 				break;
 			}
 				
 			default:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, _useShader150, false);
 				this->_outputFilter = OutputFilterTypeID_NearestNeighbor;
 				break;
 		}
@@ -5834,30 +6676,30 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 	switch (filterID)
 	{
 		case VideoFilterTypeID_Nearest1_5X:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150, false);
 			break;
 			
 		case VideoFilterTypeID_Nearest2X:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, _useShader150, false);
 			break;
 			
 		case VideoFilterTypeID_Scanline:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, Scalar2xScanlineFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, Scalar2xScanlineFragShader_110, false, _useShader150, false);
 			break;
 			
 		case VideoFilterTypeID_EPX:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXFragShader_110, false, _useShader150, false);
 			break;
 			
 		case VideoFilterTypeID_EPXPlus:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXPlusFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXPlusFragShader_110, false, _useShader150, false);
 			break;
 			
 		case VideoFilterTypeID_2xSaI:
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, Scalar2xSaIFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, Scalar2xSaIFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -5870,7 +6712,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuper2xSaIFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuper2xSaIFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -5883,7 +6725,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuperEagle2xFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuperEagle2xFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -5893,22 +6735,22 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		}
 			
 		case VideoFilterTypeID_LQ2X:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xFragShader_110, false, _useShader150, false);
 			currentHQnxLUT = this->_texLQ2xLUT;
 			break;
 			
 		case VideoFilterTypeID_LQ2XS:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xSFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xSFragShader_110, false, _useShader150, false);
 			currentHQnxLUT = this->_texLQ2xLUT;
 			break;
 			
 		case VideoFilterTypeID_HQ2X:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xFragShader_110, false, _useShader150, false);
 			currentHQnxLUT = this->_texHQ2xLUT;
 			break;
 			
 		case VideoFilterTypeID_HQ2XS:
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xSFragShader_110, false, _useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xSFragShader_110, false, _useShader150, false);
 			currentHQnxLUT = this->_texHQ2xLUT;
 			break;
 			
@@ -5916,7 +6758,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xFragShader_110, false, _useShader150, false);
 				currentHQnxLUT = this->_texHQ3xLUT;
 			}
 			else
@@ -5930,7 +6772,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xSFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xSFragShader_110, false, _useShader150, false);
 				currentHQnxLUT = this->_texHQ3xLUT;
 			}
 			else
@@ -5944,7 +6786,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xFragShader_110, false, _useShader150, false);
 				currentHQnxLUT = this->_texHQ4xLUT;
 			}
 			else
@@ -5958,7 +6800,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_LowTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xSFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xSFragShader_110, false, _useShader150, false);
 				currentHQnxLUT = this->_texHQ4xLUT;
 			}
 			else
@@ -5972,7 +6814,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_MidTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler2xBRZFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler2xBRZFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -5985,7 +6827,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_MidTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler3xBRZFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler3xBRZFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -5998,7 +6840,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_MidTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler4xBRZFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler4xBRZFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -6012,7 +6854,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_MidTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler5xBRZFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler5xBRZFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -6025,7 +6867,7 @@ bool OGLImage::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			if (this->_shaderSupport >= ShaderSupport_MidTier)
 			{
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler6xBRZFragShader_110, false, _useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler6xBRZFragShader_110, false, _useShader150, false);
 			}
 			else
 			{
@@ -6069,10 +6911,10 @@ void OGLImage::SetCPUPixelScalerOGL(const VideoFilterTypeID filterID)
 {
 	bool needResizeTexture = false;
 	const VideoFilterAttributes newFilterAttr = VideoFilter::GetAttributesByID(filterID);
-	const GLsizei oldDstBufferWidth = this->_vf->GetDstWidth();
-	const GLsizei oldDstBufferHeight = this->_vf->GetDstHeight();
-	const GLsizei newDstBufferWidth = this->_vf->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
-	const GLsizei newDstBufferHeight = this->_vf->GetSrcHeight() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
+	const GLsizei oldDstBufferWidth  = (GLsizei)this->_vf->GetDstWidth();
+	const GLsizei oldDstBufferHeight = (GLsizei)this->_vf->GetDstHeight();
+	const GLsizei newDstBufferWidth  = (GLsizei)(this->_vf->GetSrcWidth() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide);
+	const GLsizei newDstBufferHeight = (GLsizei)(this->_vf->GetSrcHeight() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide);
 	
 	if (oldDstBufferWidth != newDstBufferWidth || oldDstBufferHeight != newDstBufferHeight)
 	{
@@ -6081,16 +6923,20 @@ void OGLImage::SetCPUPixelScalerOGL(const VideoFilterTypeID filterID)
 	
 	if (needResizeTexture)
 	{
+		const GLsizei dstBufferSize = newDstBufferWidth * newDstBufferHeight * sizeof(uint32_t);
 		uint32_t *oldMasterBuffer = _vfMasterDstBuffer;
-		uint32_t *newMasterBuffer = (uint32_t *)malloc_alignedPage(newDstBufferWidth * newDstBufferHeight * sizeof(uint32_t));
+		uint32_t *newMasterBuffer = (uint32_t *)malloc_alignedPage(dstBufferSize);
 		this->_vf->SetDstBufferPtr(newMasterBuffer);
+		
+		glTextureRangeAPPLE(GL_TEXTURE_RECTANGLE_ARB, dstBufferSize, newMasterBuffer);
+		glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 		
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texCPUFilterDstID);
 		glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA, newDstBufferWidth, newDstBufferHeight, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, newMasterBuffer);
-		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
+		glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 		
 		_vfMasterDstBuffer = newMasterBuffer;
-		free(oldMasterBuffer);
+		free_aligned(oldMasterBuffer);
 	}
 	
 	this->_vf->ChangeFilterByID(filterID);
@@ -6100,7 +6946,6 @@ void OGLImage::LoadFrameOGL(const uint32_t *frameData, GLint x, GLint y, GLsizei
 {
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, this->_texVideoInputDataID);
 	glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, x, y, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, frameData);
-	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	memcpy(this->_vf->GetSrcBufferPtr(), frameData, w * h * sizeof(uint32_t));
 }
 
@@ -6153,24 +6998,39 @@ void OGLImage::ProcessOGL()
 	
 	// Output
 	this->_texVideoOutputID = this->_texVideoPixelScalerID;
-	this->UploadTexCoordsOGL();
-	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
+	
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboTexCoordID);
+	glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(this->_texCoordBuffer), this->_texCoordBuffer);
 }
 
 void OGLImage::RenderOGL()
 {
+	const double w = this->_viewportWidth;
+	const double h = this->_viewportHeight;
+	const GLdouble s = ClientDisplayPresenter::GetMaxScalarWithinBounds(this->_normalWidth, this->_normalHeight, w, h);
+	
 	if (this->_canUseShaderOutput)
 	{
 		glUseProgram(this->_finalOutputProgram->GetProgramID());
 		glUniform1f(this->_uniformBacklightIntensity, 1.0f);
+		glUniform2f(this->_uniformViewSize, w, h);
+		glUniform1f(this->_uniformAngleDegrees, 0.0f);
+		glUniform1f(this->_uniformScalar, s);
+		glUniform1i(this->_uniformRenderFlipped, GL_FALSE);
 	}
-	
-	this->UploadTransformationOGL();
-	
-	if (this->_needUploadVertices)
+	else
 	{
-		this->UploadVerticesOGL();
+		glMatrixMode(GL_PROJECTION);
+		glLoadIdentity();
+		glOrtho(-w/2.0, -w/2.0 + w, -h/2.0, -h/2.0 + h, -1.0, 1.0);
+		
+		glMatrixMode(GL_MODELVIEW);
+		glLoadIdentity();
+		glRotatef(0.0f, 0.0f, 0.0f, 1.0f);
+		glScalef(s, s, 1.0f);
 	}
+	
+	glViewport(0, 0, w, h);
 	
 	// Enable vertex attributes
 	glBindVertexArrayDESMUME(this->_vaoMainStatesID);
@@ -6180,7 +7040,6 @@ void OGLImage::RenderOGL()
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter);
 	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
 	
 	// Disable vertex attributes
 	glBindVertexArrayDESMUME(0);
@@ -6215,7 +7074,7 @@ void OGLVideoLayer::SetVisibility(const bool visibleState)
 
 #pragma mark -
 
-OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
+OGLHUDLayer::OGLHUDLayer(OGLDisplayPresenter *oglVO)
 {
 	_isVisible = false;
 	_needUpdateViewport = true;
@@ -6225,13 +7084,16 @@ OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
 	{
 		_program = new OGLShaderProgram;
 		_program->SetShaderSupport(oglVO->GetContextInfo()->GetShaderSupport());
-		_program->SetVertexAndFragmentShaderOGL(HUDOutputVertShader_100, HUDOutputFragShader_110, true, oglVO->GetContextInfo()->IsUsingShader150());
+		_program->SetVertexAndFragmentShaderOGL(HUDOutputVertShader_100, HUDOutputFragShader_110, true, oglVO->GetContextInfo()->IsUsingShader150(), false);
 		
 		glUseProgram(_program->GetProgramID());
 		_uniformAngleDegrees = glGetUniformLocation(_program->GetProgramID(), "angleDegrees");
 		_uniformScalar = glGetUniformLocation(_program->GetProgramID(), "scalar");
 		_uniformViewSize = glGetUniformLocation(_program->GetProgramID(), "viewSize");
 		_uniformRenderFlipped = glGetUniformLocation(_program->GetProgramID(), "renderFlipped");
+		
+		GLint uniformTexSampler = glGetUniformLocation(_program->GetProgramID(), "tex");
+		glUniform1i(uniformTexSampler, 0);
 		glUseProgram(0);
 	}
 	else
@@ -6240,24 +7102,26 @@ OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
 	}
 	
 	glGenTextures(1, &_texCharMap);
+	_workingCharBufferList = new std::vector<uint32_t *>;
+	_workingCharBufferList->reserve(16);
 	
 	// Set up VBOs
-	glGenBuffersARB(1, &_vboPositionVertexID);
-	glGenBuffersARB(1, &_vboColorVertexID);
-	glGenBuffersARB(1, &_vboTexCoordID);
-	glGenBuffersARB(1, &_vboElementID);
+	glGenBuffers(1, &_vboPositionVertexID);
+	glGenBuffers(1, &_vboColorVertexID);
+	glGenBuffers(1, &_vboTexCoordID);
+	glGenBuffers(1, &_vboElementID);
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboPositionVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboColorVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_COLOR_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboPositionVertexID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboColorVertexID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_COLOR_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, _vboElementID);
-	glBufferDataARB(GL_ELEMENT_ARRAY_BUFFER_ARB, sizeof(GLshort) * HUD_TOTAL_ELEMENTS * 6, NULL, GL_STATIC_DRAW_ARB);
-	GLshort *idxBufferPtr = (GLshort *)glMapBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _vboElementID);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLshort) * HUD_TOTAL_ELEMENTS * 6, NULL, GL_STATIC_DRAW);
+	GLshort *idxBufferPtr = (GLshort *)glMapBuffer(GL_ELEMENT_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 		
 	for (size_t i = 0, j = 0, k = 0; i < HUD_TOTAL_ELEMENTS; i++, j+=6, k+=4)
 	{
@@ -6269,8 +7133,8 @@ OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
 		idxBufferPtr[j+5] = k+0;
 	}
 	
-	glUnmapBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB);
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, 0);
+	glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	
 	// Set up VAO
 	glGenVertexArraysDESMUME(1, &_vaoMainStatesID);
@@ -6278,13 +7142,13 @@ OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
 	
 	if (oglVO->GetContextInfo()->IsShaderSupported())
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboPositionVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboPositionVertexID);
 		glVertexAttribPointer(OGLVertexAttributeID_Position, 2, GL_FLOAT, GL_FALSE, 0, NULL);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboColorVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboColorVertexID);
 		glVertexAttribPointer(OGLVertexAttributeID_Color, 4, GL_UNSIGNED_BYTE, GL_TRUE, 0, NULL);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
 		glVertexAttribPointer(OGLVertexAttributeID_TexCoord0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
-		glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, _vboElementID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _vboElementID);
 		
 		glEnableVertexAttribArray(OGLVertexAttributeID_Position);
 		glEnableVertexAttribArray(OGLVertexAttributeID_Color);
@@ -6292,13 +7156,13 @@ OGLHUDLayer::OGLHUDLayer(OGLVideoOutput *oglVO)
 	}
 	else
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboPositionVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboPositionVertexID);
 		glVertexPointer(2, GL_FLOAT, 0, NULL);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboColorVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboColorVertexID);
 		glColorPointer(4, GL_UNSIGNED_BYTE, 0, NULL);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
 		glTexCoordPointer(2, GL_FLOAT, 0, NULL);
-		glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, _vboElementID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _vboElementID);
 		
 		glEnableClientState(GL_VERTEX_ARRAY);
 		glEnableClientState(GL_COLOR_ARRAY);
@@ -6317,12 +7181,21 @@ OGLHUDLayer::~OGLHUDLayer()
 	}
 	
 	glDeleteVertexArraysDESMUME(1, &this->_vaoMainStatesID);
-	glDeleteBuffersARB(1, &this->_vboPositionVertexID);
-	glDeleteBuffersARB(1, &this->_vboColorVertexID);
-	glDeleteBuffersARB(1, &this->_vboTexCoordID);
-	glDeleteBuffersARB(1, &this->_vboElementID);
+	glDeleteBuffers(1, &this->_vboPositionVertexID);
+	glDeleteBuffers(1, &this->_vboColorVertexID);
+	glDeleteBuffers(1, &this->_vboTexCoordID);
+	glDeleteBuffers(1, &this->_vboElementID);
 	
 	glDeleteTextures(1, &this->_texCharMap);
+	
+	// We can only deallocate the working buffers now because some clients
+	// require that these buffers remain for the entire lifetime of the
+	// texture. Do this to avoid crashes.
+	for (size_t i = 0; i < this->_workingCharBufferList->size(); i++)
+	{
+		free((*this->_workingCharBufferList)[i]);
+	}
+	delete this->_workingCharBufferList;
 }
 
 void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, const size_t glyphTileSize, GlyphInfo *glyphInfo)
@@ -6333,16 +7206,18 @@ void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, c
 	glBindTexture(GL_TEXTURE_2D, this->_texCharMap);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	
 	GLint texLevel = 0;
-	for (size_t tileSize = glyphTileSize, gSize = glyphSize; tileSize >= 4; texLevel++, tileSize >>= 1, gSize = (GLfloat)tileSize * 0.75f)
+	for (size_t tileSize = glyphTileSize, texSize = glyphTileSize * 16, gSize = glyphSize; gSize >= 1; texLevel++, tileSize >>= 1, texSize >>= 1, gSize = (GLfloat)tileSize * 0.75f)
 	{
-		const size_t charMapBufferPixCount = (16 * tileSize) * (16 * tileSize);
-		
+		const size_t charMapBufferPixCount = texSize * texSize;
 		const uint32_t fontColor = 0x00FFFFFF;
+		
+		// Allocate a working buffer for FreeType to draw in. We then need to add
+		// it to a list so that we can deallocate the working buffer at texture
+		// deletion time.
 		uint32_t *charMapBuffer = (uint32_t *)malloc(charMapBufferPixCount * 2 * sizeof(uint32_t));
+		this->_workingCharBufferList->push_back(charMapBuffer);
 		for (size_t i = 0; i < charMapBufferPixCount; i++)
 		{
 			charMapBuffer[i] = fontColor;
@@ -6351,7 +7226,7 @@ void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, c
 		error = FT_Set_Char_Size(fontFace, gSize << 6, gSize << 6, 72, 72);
 		if (error)
 		{
-			printf("OGLVideoOutput: FreeType failed to set the font size!\n");
+			printf("OGLDisplayPresenter: FreeType failed to set the font size!\n");
 		}
 		
 		const FT_GlyphSlot glyphSlot = fontFace->glyph;
@@ -6362,7 +7237,7 @@ void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, c
 			for (size_t pixIndex = 0; pixIndex < tileSize; pixIndex++)
 			{
 				const uint32_t colorRGBA8888 = 0xFFFFFFFF;
-				charMapBuffer[(tileSize + pixIndex) + (rowIndex * (16 * tileSize))] = colorRGBA8888;
+				charMapBuffer[(tileSize + pixIndex) + (rowIndex * texSize)] = colorRGBA8888;
 			}
 		}
 		
@@ -6378,7 +7253,6 @@ void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, c
 			const uint16_t tileOffsetX = (c & 0x0F) * tileSize;
 			const uint16_t tileOffsetY = (c >> 4) * tileSize;
 			const uint16_t tileOffsetY_texture = tileOffsetY - (tileSize - gSize + (gSize / 16));
-			const uint16_t texSize = tileSize * 16;
 			const GLuint glyphWidth = glyphSlot->bitmap.width;
 			
 			if (tileSize == glyphTileSize)
@@ -6402,7 +7276,7 @@ void OGLHUDLayer::CopyHUDFont(const FT_Face &fontFace, const size_t glyphSize, c
 			}
 		}
 		
-		glTexImage2D(GL_TEXTURE_2D, texLevel, GL_RGBA, 16 * tileSize, 16 * tileSize, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, charMapBuffer);
+		glTexImage2D(GL_TEXTURE_2D, texLevel, GL_RGBA, (GLsizei)texSize, (GLsizei)texSize, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, charMapBuffer);
 	}
 	
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
@@ -6419,31 +7293,32 @@ void OGLHUDLayer::_UpdateVerticesOGL()
 		return;
 	}
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboPositionVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	float *vtxPositionBufferPtr = (float *)glMapBufferARB(GL_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboPositionVertexID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	float *vtxPositionBufferPtr = (float *)glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 	this->_output->SetHUDPositionVertices((float)this->_output->GetViewportWidth(), (float)this->_output->GetViewportHeight(), vtxPositionBufferPtr);
-	glUnmapBufferARB(GL_ARRAY_BUFFER_ARB);
+	glUnmapBuffer(GL_ARRAY_BUFFER);
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboColorVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_COLOR_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	uint32_t *vtxColorBufferPtr = (uint32_t *)glMapBufferARB(GL_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboColorVertexID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_COLOR_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	Color4u8 *vtxColorBufferPtr = (Color4u8 *)glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 	this->_output->SetHUDColorVertices(vtxColorBufferPtr);
-	glUnmapBufferARB(GL_ARRAY_BUFFER_ARB);
+	glUnmapBuffer(GL_ARRAY_BUFFER);
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboTexCoordID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW_ARB);
-	float *texCoordBufferPtr = (float *)glMapBufferARB(GL_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboTexCoordID);
+	glBufferData(GL_ARRAY_BUFFER, HUD_VERTEX_ATTRIBUTE_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
+	float *texCoordBufferPtr = (float *)glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 	this->_output->SetHUDTextureCoordinates(texCoordBufferPtr);
-	glUnmapBufferARB(GL_ARRAY_BUFFER_ARB);
+	glUnmapBuffer(GL_ARRAY_BUFFER);
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	
 	this->_output->ClearHUDNeedsUpdate();
 }
 
 void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 {
+	const bool isShaderSupported = this->_output->GetContextInfo()->IsShaderSupported();
 	size_t hudLength = this->_output->GetHUDString().length();
 	size_t hudTouchLineLength = 0;
 	
@@ -6486,16 +7361,38 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 		return;
 	}
 	
-	if (this->_output->GetContextInfo()->IsShaderSupported())
+	glEnable(GL_BLEND);
+	
+	if (isShaderSupported)
 	{
 		glUseProgram(this->_program->GetProgramID());
 		
 		if (this->_needUpdateViewport)
 		{
-			glUniform2f(this->_uniformViewSize, this->_output->GetPresenterProperties().clientWidth, this->_output->GetPresenterProperties().clientHeight);
+			glUniform2f(this->_uniformViewSize, this->_output->GetViewportWidth(), this->_output->GetViewportHeight());
 			glUniform1i(this->_uniformRenderFlipped, (isRenderingFlipped) ? GL_TRUE : GL_FALSE);
 			this->_needUpdateViewport = false;
 		}
+	}
+	else
+	{
+		const GLdouble w = this->_output->GetViewportWidth();
+		const GLdouble h = this->_output->GetViewportHeight();
+		
+		glMatrixMode(GL_PROJECTION);
+		glLoadIdentity();
+		
+		if (isRenderingFlipped)
+		{
+			glOrtho(-w/2.0, -w/2.0 + w, -h/2.0 + h, -h/2.0, -1.0, 1.0);
+		}
+		else
+		{
+			glOrtho(-w/2.0, -w/2.0 + w, -h/2.0, -h/2.0 + h, -1.0, 1.0);
+		}
+		
+		glDisable(GL_TEXTURE_RECTANGLE_ARB);
+		glEnable(GL_TEXTURE_2D);
 	}
 	
 	if (this->_output->HUDNeedsUpdate())
@@ -6509,26 +7406,28 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 	// First, draw the inputs.
 	if (this->_output->GetHUDShowInput())
 	{
-		const ClientDisplayPresenterProperties &cdv = this->_output->GetPresenterProperties();
+		const ClientDisplayPresenterProperties &cdpp = this->_output->GetPresenterProperties();
 		
-		if (this->_output->GetContextInfo()->IsShaderSupported())
+		// Draw the touch lines first.
+		if (isShaderSupported)
 		{
-			glUniform1f(this->_uniformAngleDegrees, cdv.rotation);
-			glUniform1f(this->_uniformScalar, cdv.viewScale);
+			glUniform1f(this->_uniformAngleDegrees, cdpp.rotation);
+			glUniform1f(this->_uniformScalar, cdpp.screenScale * cdpp.clientScale);
 		}
 		else
 		{
 			glMatrixMode(GL_MODELVIEW);
 			glLoadIdentity();
-			glRotatef(cdv.rotation, 0.0f, 0.0f, 1.0f);
-			glScalef(cdv.viewScale, cdv.viewScale, 1.0f);
+			glRotatef(cdpp.rotation, 0.0f, 0.0f, 1.0f);
+			glScalef(cdpp.screenScale * cdpp.clientScale, cdpp.screenScale * cdpp.clientScale, 1.0f);
 		}
 		
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		glDrawElements(GL_TRIANGLES, hudTouchLineLength * 6, GL_UNSIGNED_SHORT, (GLvoid *)((this->_output->GetHUDString().length() + HUD_INPUT_ELEMENT_LENGTH) * 6 * sizeof(uint16_t)));
+		glDrawElements(GL_TRIANGLES, (GLsizei)(hudTouchLineLength * 6), GL_UNSIGNED_SHORT, (GLvoid *)((this->_output->GetHUDString().length() + HUD_INPUT_ELEMENT_LENGTH) * 6 * sizeof(uint16_t)));
 		
-		if (this->_output->GetContextInfo()->IsShaderSupported())
+		// Then draw the input buttons overlay.
+		if (isShaderSupported)
 		{
 			glUniform1f(this->_uniformAngleDegrees, 0.0f);
 			glUniform1f(this->_uniformScalar, 1.0f);
@@ -6547,7 +7446,7 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 	}
 	
 	// Next, draw the backing text box.
-	if (this->_output->GetContextInfo()->IsShaderSupported())
+	if (isShaderSupported)
 	{
 		glUniform1f(this->_uniformAngleDegrees, 0.0f);
 		glUniform1f(this->_uniformScalar, 1.0f);
@@ -6565,8 +7464,8 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, 0);
 	
 	// Finally, draw each character inside the box.
-	const GLfloat textBoxScale = (GLfloat)HUD_TEXTBOX_BASE_SCALE * this->_output->GetHUDObjectScale() / this->_output->GetScaleFactor();
-	if (textBoxScale >= (2.0/3.0))
+	const GLfloat textBoxScale = (GLfloat)HUD_TEXTBOX_BASE_SCALE * this->_output->GetHUDObjectScale();
+	if ( (textBoxScale >= (2.0/3.0)) || !this->_output->WillHUDRenderMipmapped() )
 	{
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -6578,7 +7477,7 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.50f);
 	}
-	glDrawElements(GL_TRIANGLES, (this->_output->GetHUDString().length() - 1) * 6, GL_UNSIGNED_SHORT, (GLvoid *)(6 * sizeof(GLshort)));
+	glDrawElements(GL_TRIANGLES, (GLsizei)((this->_output->GetHUDString().length() - 1) * 6), GL_UNSIGNED_SHORT, (GLvoid *)(6 * sizeof(GLshort)));
 	
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glBindVertexArrayDESMUME(0);
@@ -6586,7 +7485,7 @@ void OGLHUDLayer::RenderOGL(bool isRenderingFlipped)
 
 #pragma mark -
 
-OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
+OGLDisplayLayer::OGLDisplayLayer(OGLDisplayPresenter *oglVO)
 {
 	_isVisible = true;
 	_output = oglVO;
@@ -6603,14 +7502,14 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 	pthread_rwlock_init(&_cpuFilterRWLock[NDSDisplayID_Touch][1], NULL);
 	
 	// Set up VBOs
-	glGenBuffersARB(1, &_vboVertexID);
-	glGenBuffersARB(1, &_vboTexCoordID);
+	glGenBuffers(1, &_vboVertexID);
+	glGenBuffers(1, &_vboTexCoordID);
 	
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, sizeof(GLfloat) * (4 * 8), NULL, GL_STATIC_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, sizeof(GLfloat) * (4 * 8), NULL, GL_STREAM_DRAW_ARB);
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, 0);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * (4 * 8), NULL, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * (4 * 8), NULL, GL_STREAM_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	
 	// Set up VAO
 	glGenVertexArraysDESMUME(1, &_vaoMainStatesID);
@@ -6618,9 +7517,9 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 	
 	if (this->_output->GetContextInfo()->IsShaderSupported())
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
 		glVertexAttribPointer(OGLVertexAttributeID_Position, 2, GL_FLOAT, GL_FALSE, 0, NULL);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
 		glVertexAttribPointer(OGLVertexAttributeID_TexCoord0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
 		
 		glEnableVertexAttribArray(OGLVertexAttributeID_Position);
@@ -6628,10 +7527,10 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 	}
 	else
 	{
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboVertexID);
-		glVertexPointer(2, GL_FLOAT, 0, 0);
-		glBindBufferARB(GL_ARRAY_BUFFER_ARB, _vboTexCoordID);
-		glTexCoordPointer(2, GL_FLOAT, 0, 0);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboVertexID);
+		glVertexPointer(2, GL_FLOAT, 0, NULL);
+		glBindBuffer(GL_ARRAY_BUFFER, _vboTexCoordID);
+		glTexCoordPointer(2, GL_FLOAT, 0, NULL);
 		
 		glEnableClientState(GL_VERTEX_ARRAY);
 		glEnableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -6645,7 +7544,7 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 	{
 		_finalOutputProgram = new OGLShaderProgram;
 		_finalOutputProgram->SetShaderSupport(shaderSupport);
-		_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150);
+		_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150, false);
 		
 		const GLuint finalOutputProgramID = _finalOutputProgram->GetProgramID();
 		glUseProgram(finalOutputProgramID);
@@ -6654,6 +7553,9 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 		_uniformViewSize = glGetUniformLocation(finalOutputProgramID, "viewSize");
 		_uniformRenderFlipped = glGetUniformLocation(finalOutputProgramID, "renderFlipped");
 		_uniformBacklightIntensity = glGetUniformLocation(finalOutputProgramID, "backlightIntensity");
+		
+		GLint uniformTexSampler = glGetUniformLocation(finalOutputProgramID, "tex");
+		glUniform1i(uniformTexSampler, 0);
 		glUseProgram(0);
 	}
 	else
@@ -6670,7 +7572,7 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 			_shaderFilter[i] = new OGLFilter(GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, 1);
 			OGLShaderProgram *shaderFilterProgram = _shaderFilter[i]->GetProgram();
 			shaderFilterProgram->SetShaderSupport(shaderSupport);
-			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150);
+			shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150, false);
 		}
 	}
 	else
@@ -6680,8 +7582,6 @@ OGLDisplayLayer::OGLDisplayLayer(OGLVideoOutput *oglVO)
 		_shaderFilter[0] = NULL;
 		_shaderFilter[1] = NULL;
 	}
-	
-	glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 }
 
 OGLDisplayLayer::~OGLDisplayLayer()
@@ -6691,8 +7591,8 @@ OGLDisplayLayer::~OGLDisplayLayer()
 		glDeleteVertexArraysDESMUME(1, &this->_vaoMainStatesID);
 	}
 	
-	glDeleteBuffersARB(1, &this->_vboVertexID);
-	glDeleteBuffersARB(1, &this->_vboTexCoordID);
+	glDeleteBuffers(1, &this->_vboVertexID);
+	glDeleteBuffers(1, &this->_vboTexCoordID);
 	
 	if (_output->GetContextInfo()->IsShaderSupported())
 	{
@@ -6716,9 +7616,9 @@ OGLDisplayLayer::~OGLDisplayLayer()
 
 void OGLDisplayLayer::_UpdateRotationScaleOGL()
 {
-	const ClientDisplayPresenterProperties &cdv = this->_output->GetPresenterProperties();
-	const double r = cdv.rotation;
-	const double s = cdv.viewScale;
+	const ClientDisplayPresenterProperties &cdpp = this->_output->GetPresenterProperties();
+	const double r = cdpp.rotation;
+	const double s = cdpp.screenScale * cdpp.clientScale;
 	
 	if (this->_output->GetContextInfo()->IsShaderSupported())
 	{
@@ -6738,10 +7638,10 @@ void OGLDisplayLayer::_UpdateRotationScaleOGL()
 
 void OGLDisplayLayer::_UpdateVerticesOGL()
 {
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboVertexID);
-	float *vtxBufferPtr = (float *)glMapBufferARB(GL_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboVertexID);
+	float *vtxBufferPtr = (float *)glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 	this->_output->SetScreenVertices(vtxBufferPtr);
-	glUnmapBufferARB(GL_ARRAY_BUFFER_ARB);
+	glUnmapBuffer(GL_ARRAY_BUFFER);
 	
 	this->_needUpdateVertices = false;
 }
@@ -6763,11 +7663,11 @@ OutputFilterTypeID OGLDisplayLayer::SetOutputFilterOGL(const OutputFilterTypeID 
 		switch (filterID)
 		{
 			case OutputFilterTypeID_NearestNeighbor:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150, false);
 				break;
 				
 			case OutputFilterTypeID_Bilinear:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150, false);
 				this->_displayTexFilter[0] = GL_LINEAR;
 				this->_displayTexFilter[1] = GL_LINEAR;
 				break;
@@ -6776,11 +7676,11 @@ OutputFilterTypeID OGLDisplayLayer::SetOutputFilterOGL(const OutputFilterTypeID 
 			{
 				if (shaderSupport == ShaderSupport_BottomTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicBSplineFastFragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicBSplineFastFragShader_110, false, useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicBSplineFragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicBSplineFragShader_110, false, useShader150, false);
 				}
 				break;
 			}
@@ -6789,38 +7689,38 @@ OutputFilterTypeID OGLDisplayLayer::SetOutputFilterOGL(const OutputFilterTypeID 
 			{
 				if (shaderSupport == ShaderSupport_BottomTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicMitchellNetravaliFastFragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, FilterBicubicMitchellNetravaliFastFragShader_110, false, useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicMitchellNetravaliFragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterBicubicMitchellNetravaliFragShader_110, false, useShader150, false);
 				}
 				break;
 			}
 				
 			case OutputFilterTypeID_Lanczos2:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos2FragShader_110, false, useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos2FragShader_110, false, useShader150, false);
 				break;
 				
 			case OutputFilterTypeID_Lanczos3:
 			{
 				if (shaderSupport >= ShaderSupport_HighTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample6x6Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample6x6Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150, false);
 				}
 				else if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample5x5Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample5x5Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150, false);
 				}
 				else
 				{
-					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150);
+					this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(BicubicSample4x4Output_VertShader_110, FilterLanczos3FragShader_110, false, useShader150, false);
 				}
 				break;
 			}
 				
 			default:
-				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150);
+				this->_finalOutputProgram->SetVertexAndFragmentShaderOGL(Sample1x1OutputVertShader_100, PassthroughOutputFragShader_110, false, useShader150, false);
 				outputFilter = OutputFilterTypeID_NearestNeighbor;
 				break;
 		}
@@ -6849,39 +7749,41 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		return willUseShaderBasedPixelScaler;
 	}
 	
+	OGLClientSharedData *sharedData = (OGLClientSharedData *)this->_output->GetFetchObject().GetClientData();
+	
 	for (size_t i = 0; i < 2; i++)
 	{
 		OGLShaderProgram *shaderFilterProgram = _shaderFilter[i]->GetProgram();
-		const bool useShader150 = _output->GetContextInfo()->IsUsingShader150();
+		const bool useShader150 = this->_output->GetContextInfo()->IsUsingShader150();
 		const ShaderSupportTier shaderSupport = _output->GetContextInfo()->GetShaderSupport();
 		
 		switch (filterID)
 		{
 			case VideoFilterTypeID_Nearest1_5X:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150, false);
 				break;
 				
 			case VideoFilterTypeID_Nearest2X:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, PassthroughFragShader_110, false, useShader150, false);
 				break;
 				
 			case VideoFilterTypeID_Scanline:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, Scalar2xScanlineFragShader_110, false, useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample1x1_VertShader_110, Scalar2xScanlineFragShader_110, false, useShader150, false);
 				break;
 				
 			case VideoFilterTypeID_EPX:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXFragShader_110, false, useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXFragShader_110, false, useShader150, false);
 				break;
 				
 			case VideoFilterTypeID_EPXPlus:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXPlusFragShader_110, false, useShader150);
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, Scalar2xEPXPlusFragShader_110, false, useShader150, false);
 				break;
 				
 			case VideoFilterTypeID_2xSaI:
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, Scalar2xSaIFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, Scalar2xSaIFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -6894,7 +7796,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuper2xSaIFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuper2xSaIFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -6907,7 +7809,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuperEagle2xFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample4x4_VertShader_110, ScalarSuperEagle2xFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -6917,31 +7819,31 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			}
 				
 			case VideoFilterTypeID_LQ2X:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xFragShader_110, false, useShader150);
-				currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexLQ2xLUT();
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xFragShader_110, false, useShader150, false);
+				currentHQnxLUT = sharedData->GetTexLQ2xLUT();
 				break;
 				
 			case VideoFilterTypeID_LQ2XS:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xSFragShader_110, false, useShader150);
-				currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexLQ2xLUT();
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerLQ2xSFragShader_110, false, useShader150, false);
+				currentHQnxLUT = sharedData->GetTexLQ2xLUT();
 				break;
 				
 			case VideoFilterTypeID_HQ2X:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xFragShader_110, false, useShader150);
-				currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ2xLUT();
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xFragShader_110, false, useShader150, false);
+				currentHQnxLUT = sharedData->GetTexHQ2xLUT();
 				break;
 				
 			case VideoFilterTypeID_HQ2XS:
-				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xSFragShader_110, false, useShader150);
-				currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ2xLUT();
+				shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ2xSFragShader_110, false, useShader150, false);
+				currentHQnxLUT = sharedData->GetTexHQ2xLUT();
 				break;
 				
 			case VideoFilterTypeID_HQ3X:
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xFragShader_110, false, useShader150);
-					currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ3xLUT();
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xFragShader_110, false, useShader150, false);
+					currentHQnxLUT = sharedData->GetTexHQ3xLUT();
 				}
 				else
 				{
@@ -6954,8 +7856,8 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xSFragShader_110, false, useShader150);
-					currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ3xLUT();
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ3xSFragShader_110, false, useShader150, false);
+					currentHQnxLUT = sharedData->GetTexHQ3xLUT();
 				}
 				else
 				{
@@ -6968,8 +7870,8 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xFragShader_110, false, useShader150);
-					currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ4xLUT();
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xFragShader_110, false, useShader150, false);
+					currentHQnxLUT = sharedData->GetTexHQ4xLUT();
 				}
 				else
 				{
@@ -6982,8 +7884,8 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_LowTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xSFragShader_110, false, useShader150);
-					currentHQnxLUT = ((const OGLClientFetchObject &)this->_output->GetFetchObject()).GetTexHQ4xLUT();
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample3x3_VertShader_110, ScalerHQ4xSFragShader_110, false, useShader150, false);
+					currentHQnxLUT = sharedData->GetTexHQ4xLUT();
 				}
 				else
 				{
@@ -6996,7 +7898,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler2xBRZFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler2xBRZFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -7009,7 +7911,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler3xBRZFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler3xBRZFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -7022,7 +7924,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler4xBRZFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler4xBRZFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -7035,7 +7937,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler5xBRZFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler5xBRZFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -7048,7 +7950,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 			{
 				if (shaderSupport >= ShaderSupport_MidTier)
 				{
-					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler6xBRZFragShader_110, false, useShader150);
+					shaderFilterProgram->SetVertexAndFragmentShaderOGL(Sample5x5_VertShader_110, Scaler6xBRZFragShader_110, false, useShader150, false);
 				}
 				else
 				{
@@ -7077,10 +7979,7 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 		{
 			const VideoFilterAttributes vfAttr = VideoFilter::GetAttributesByID((VideoFilterTypeID)filterID);
 			const GLfloat vfScale = (GLfloat)vfAttr.scaleMultiply / (GLfloat)vfAttr.scaleDivide;
-			
-			glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
 			this->_shaderFilter[i]->SetScaleOGL(vfScale, this->_output->GetPixelScalerObject((NDSDisplayID)i)->GetDstBufferPtr());
-			glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
 		}
 	}
 	
@@ -7093,236 +7992,128 @@ bool OGLDisplayLayer::SetGPUPixelScalerOGL(const VideoFilterTypeID filterID)
 
 void OGLDisplayLayer::LoadNativeDisplayByID_OGL(const NDSDisplayID displayID)
 {
-	if ((this->_output->GetPixelScaler() != VideoFilterTypeID_None) && !this->_output->WillFilterOnGPU() && !this->_output->GetSourceDeposterize())
+	const GPUClientFetchObject &fetchObj = this->_output->GetFetchObject();
+	OGLClientSharedData *sharedData = (OGLClientSharedData *)fetchObj.GetClientData();
+	const OGLFrameInfoFetch fetchInfo = sharedData->GetFetchInfo();
+	
+	if (fetchInfo.srcNativeClone[displayID] != NULL)
 	{
-		OGLClientFetchObject &fetchObjMutable = (OGLClientFetchObject &)this->_output->GetFetchObject();
+		const uint8_t bufferIndex = fetchInfo.bufferIndex;
 		VideoFilter *vf = this->_output->GetPixelScalerObject(displayID);
 		
-		const uint8_t bufferIndex = fetchObjMutable.GetLastFetchIndex();
-		
 		pthread_rwlock_wrlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
-		fetchObjMutable.CopyFromSrcClone(vf->GetSrcBufferPtr(), displayID, bufferIndex);
+		sharedData->CopyFromSrcClone((Color4u8 *)vf->GetSrcBufferPtr(), displayID, bufferIndex);
 		pthread_rwlock_unlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
 	}
 }
 
-void OGLDisplayLayer::ProcessOGL()
+void OGLDisplayLayer::LoadCustomDisplayByID_OGL(const NDSDisplayID displayID)
 {
-	OGLClientFetchObject &fetchObj = (OGLClientFetchObject &)this->_output->GetFetchObject();
-	const uint8_t bufferIndex = fetchObj.GetLastFetchIndex();
-	const NDSDisplayInfo &emuDisplayInfo = this->_output->GetEmuDisplayInfo();
-	const ClientDisplayMode mode = this->_output->GetPresenterProperties().mode;
-	const bool useDeposterize = this->_output->GetSourceDeposterize();
-	const NDSDisplayID selectedDisplaySource[2] = { this->_output->GetSelectedDisplaySourceForDisplay(NDSDisplayID_Main), this->_output->GetSelectedDisplaySourceForDisplay(NDSDisplayID_Touch) };
+	const GPUClientFetchObject &fetchObj = this->_output->GetFetchObject();
+	OGLClientSharedData *sharedData = (OGLClientSharedData *)fetchObj.GetClientData();
+	const OGLFrameInfoFetch fetchInfo = sharedData->GetFetchInfo();
 	
-	const bool didRenderNative[2] = { !emuDisplayInfo.didPerformCustomRender[selectedDisplaySource[NDSDisplayID_Main]], !emuDisplayInfo.didPerformCustomRender[selectedDisplaySource[NDSDisplayID_Touch]] };
-
-	GLuint texMain  = (selectedDisplaySource[NDSDisplayID_Main]  == NDSDisplayID_Main)  ? fetchObj.GetFetchTexture(NDSDisplayID_Main)  : fetchObj.GetFetchTexture(NDSDisplayID_Touch);
-	GLuint texTouch = (selectedDisplaySource[NDSDisplayID_Touch] == NDSDisplayID_Touch) ? fetchObj.GetFetchTexture(NDSDisplayID_Touch) : fetchObj.GetFetchTexture(NDSDisplayID_Main);
-	
-	GLsizei width[2]  = { emuDisplayInfo.renderedWidth[selectedDisplaySource[NDSDisplayID_Main]],  emuDisplayInfo.renderedWidth[selectedDisplaySource[NDSDisplayID_Touch]] };
-	GLsizei height[2] = { emuDisplayInfo.renderedHeight[selectedDisplaySource[NDSDisplayID_Main]], emuDisplayInfo.renderedHeight[selectedDisplaySource[NDSDisplayID_Touch]] };
-	
-	VideoFilter *vfMain  = this->_output->GetPixelScalerObject(NDSDisplayID_Main);
-	VideoFilter *vfTouch = this->_output->GetPixelScalerObject(NDSDisplayID_Touch);
-	
-	bool isDisplayProcessedMain  = false;
-	bool isDisplayProcessedTouch = false;
-	
-	if ( (emuDisplayInfo.pixelBytes != 0) && (useDeposterize || (this->_output->GetPixelScaler() != VideoFilterTypeID_None)) )
+	if (fetchInfo.srcNativeClone[displayID] != NULL)
 	{
-		// Run the video source filters and the pixel scalers
-		const bool willFilterOnGPU = this->_output->WillFilterOnGPU();
-		const bool shouldProcessDisplay[2] = { (didRenderNative[NDSDisplayID_Main]  || !emuDisplayInfo.isCustomSizeRequested) && this->_output->IsSelectedDisplayEnabled(NDSDisplayID_Main)  && (mode == ClientDisplayMode_Main  || mode == ClientDisplayMode_Dual),
-		                                       (didRenderNative[NDSDisplayID_Touch] || !emuDisplayInfo.isCustomSizeRequested) && this->_output->IsSelectedDisplayEnabled(NDSDisplayID_Touch) && (mode == ClientDisplayMode_Touch || mode == ClientDisplayMode_Dual) && (selectedDisplaySource[NDSDisplayID_Main] != selectedDisplaySource[NDSDisplayID_Touch]) };
+		const uint8_t bufferIndex = fetchInfo.bufferIndex;
+		VideoFilter *vf = this->_output->GetPixelScalerObject(displayID);
 		
-		bool texFetchMainNeedsLock  = (useDeposterize || ((this->_output->GetPixelScaler() != VideoFilterTypeID_None) && willFilterOnGPU)) && shouldProcessDisplay[NDSDisplayID_Main];
-		bool texFetchTouchNeedsLock = (useDeposterize || ((this->_output->GetPixelScaler() != VideoFilterTypeID_None) && willFilterOnGPU)) && shouldProcessDisplay[NDSDisplayID_Touch];
-		bool needsFetchBuffersLock = texFetchMainNeedsLock || texFetchTouchNeedsLock;
-		
-		if (needsFetchBuffersLock)
+		pthread_rwlock_wrlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
+		sharedData->CopyFromSrcClone((Color4u8 *)vf->GetSrcBufferPtr(), displayID, bufferIndex);
+		pthread_rwlock_unlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
+	}
+}
+
+GLuint OGLDisplayLayer::_ProcessDisplayByID_OGL(NDSDisplayID displayID, GLuint texID, size_t bufferIndex, bool useDeposterize, VideoFilterTypeID filterID, VideoFilter *cpuFilter, GLsizei &inoutWidth, GLsizei &inoutHeight)
+{
+	if (texID == 0)
+	{
+		return 0;
+	}
+	
+	if (useDeposterize)
+	{
+		texID = this->_filterDeposterize[displayID]->RunFilterOGL(texID);
+	}
+	
+	if (filterID != VideoFilterTypeID_None)
+	{
+		if (cpuFilter == NULL)
 		{
-			this->_output->ReadLockEmuFramebuffer(bufferIndex);
+			// Run the pixel scalers. First attempt on the GPU.
+			texID = this->_shaderFilter[displayID]->RunFilterOGL(texID);
+			
+			inoutWidth  = this->_shaderFilter[displayID]->GetDstWidth();
+			inoutHeight = this->_shaderFilter[displayID]->GetDstHeight();
 		}
-		
-		if (useDeposterize)
-		{
-			if (shouldProcessDisplay[NDSDisplayID_Main])
-			{
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureReadLock(NDSDisplayID_Main);
-				}
-				
-				// For all shader-based filters, we need to temporarily disable GL_UNPACK_CLIENT_STORAGE_APPLE.
-				// Filtered images are supposed to remain on the GPU for immediate use for further GPU processing,
-				// so using client-backed buffers for filtered images would simply waste memory here.
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-				texMain = this->_filterDeposterize[NDSDisplayID_Main]->RunFilterOGL(texMain);
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
-				
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Main);
-				}
-				
-				isDisplayProcessedMain = true;
-				texFetchMainNeedsLock = false;
-				
-				if (selectedDisplaySource[NDSDisplayID_Main] == selectedDisplaySource[NDSDisplayID_Touch])
-				{
-					isDisplayProcessedTouch = true;
-					texFetchTouchNeedsLock = false;
-				}
-			}
-			
-			if (shouldProcessDisplay[NDSDisplayID_Touch])
-			{
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureReadLock(NDSDisplayID_Touch);
-				}
-				
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-				texTouch = this->_filterDeposterize[NDSDisplayID_Touch]->RunFilterOGL(texTouch);
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
-				
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Touch);
-				}
-				
-				isDisplayProcessedTouch = true;
-				texFetchTouchNeedsLock = false;
-			}
-			
-			if (needsFetchBuffersLock && (!shouldProcessDisplay[NDSDisplayID_Main] || isDisplayProcessedMain) && (!shouldProcessDisplay[NDSDisplayID_Touch] || isDisplayProcessedTouch))
-			{
-				glFinish();
-				needsFetchBuffersLock = false;
-				this->_output->UnlockEmuFramebuffer(bufferIndex);
-			}
-		}
-		
-		// Run the pixel scalers. First attempt on the GPU.
-		if ( (this->_output->GetPixelScaler() != VideoFilterTypeID_None) && willFilterOnGPU )
-		{
-			if (shouldProcessDisplay[NDSDisplayID_Main])
-			{
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureReadLock(NDSDisplayID_Main);
-				}
-				
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-				texMain = this->_shaderFilter[NDSDisplayID_Main]->RunFilterOGL(texMain);
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
-				
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Main);
-				}
-				
-				width[NDSDisplayID_Main]  = (GLsizei)vfMain->GetDstWidth();
-				height[NDSDisplayID_Main] = (GLsizei)vfMain->GetDstHeight();
-				isDisplayProcessedMain = true;
-				texFetchMainNeedsLock = false;
-				
-				if (selectedDisplaySource[NDSDisplayID_Main] == selectedDisplaySource[NDSDisplayID_Touch])
-				{
-					isDisplayProcessedTouch = true;
-					texFetchTouchNeedsLock = false;
-				}
-			}
-			
-			if (shouldProcessDisplay[NDSDisplayID_Touch])
-			{
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureReadLock(NDSDisplayID_Touch);
-				}
-				
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-				texTouch = this->_shaderFilter[NDSDisplayID_Touch]->RunFilterOGL(texTouch);
-				glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
-				
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Touch);
-				}
-				
-				width[NDSDisplayID_Touch]  = (GLsizei)vfTouch->GetDstWidth();
-				height[NDSDisplayID_Touch] = (GLsizei)vfTouch->GetDstHeight();
-				isDisplayProcessedTouch = true;
-				texFetchTouchNeedsLock = false;
-			}
-			
-			if (needsFetchBuffersLock && (!shouldProcessDisplay[NDSDisplayID_Main] || isDisplayProcessedMain) && (!shouldProcessDisplay[NDSDisplayID_Touch] || isDisplayProcessedTouch))
-			{
-				glFinish();
-				needsFetchBuffersLock = false;
-				this->_output->UnlockEmuFramebuffer(bufferIndex);
-			}
-		}
-		
-		// If the pixel scaler didn't already run on the GPU, then run the pixel scaler on the CPU.
-		if ( (this->_output->GetPixelScaler() != VideoFilterTypeID_None) && !willFilterOnGPU )
+		else
 		{
 			if (useDeposterize)
 			{
 				// Hybrid CPU/GPU-based path (may cause a performance hit on pixel download)
-				if (shouldProcessDisplay[NDSDisplayID_Main])
-				{
-					this->_filterDeposterize[NDSDisplayID_Main]->DownloadDstBufferOGL(vfMain->GetSrcBufferPtr(), 0, vfMain->GetSrcHeight());
-				}
-				
-				if (shouldProcessDisplay[NDSDisplayID_Touch])
-				{
-					this->_filterDeposterize[NDSDisplayID_Touch]->DownloadDstBufferOGL(vfTouch->GetSrcBufferPtr(), 0, vfTouch->GetSrcHeight());
-				}
+				this->_filterDeposterize[displayID]->DownloadDstBufferOGL(cpuFilter->GetSrcBufferPtr(), 0, cpuFilter->GetSrcHeight());
 			}
 			
-			if (shouldProcessDisplay[NDSDisplayID_Main])
-			{
-				pthread_rwlock_rdlock(&this->_cpuFilterRWLock[NDSDisplayID_Main][bufferIndex]);
-				vfMain->RunFilter();
-				pthread_rwlock_unlock(&this->_cpuFilterRWLock[NDSDisplayID_Main][bufferIndex]);
-			}
+			pthread_rwlock_rdlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
+			cpuFilter->RunFilter();
+			pthread_rwlock_unlock(&this->_cpuFilterRWLock[displayID][bufferIndex]);
 			
-			if (shouldProcessDisplay[NDSDisplayID_Touch])
-			{
-				pthread_rwlock_rdlock(&this->_cpuFilterRWLock[NDSDisplayID_Touch][bufferIndex]);
-				vfTouch->RunFilter();
-				pthread_rwlock_unlock(&this->_cpuFilterRWLock[NDSDisplayID_Touch][bufferIndex]);
-			}
+			inoutWidth  = (GLsizei)cpuFilter->GetDstWidth();
+			inoutHeight = (GLsizei)cpuFilter->GetDstHeight();
 			
-			if (shouldProcessDisplay[NDSDisplayID_Main])
-			{
-				texMain = this->_output->GetTexCPUFilterDstID(NDSDisplayID_Main);
-				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texMain);
-				glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, vfMain->GetDstWidth(), vfMain->GetDstHeight(), GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, vfMain->GetDstBufferPtr());
-				
-				width[NDSDisplayID_Main]  = (GLsizei)vfMain->GetDstWidth();
-				height[NDSDisplayID_Main] = (GLsizei)vfMain->GetDstHeight();
-				isDisplayProcessedMain = true;
-				
-				if (selectedDisplaySource[NDSDisplayID_Main] == selectedDisplaySource[NDSDisplayID_Touch])
-				{
-					isDisplayProcessedTouch = true;
-				}
-			}
-			
-			if (shouldProcessDisplay[NDSDisplayID_Touch])
-			{
-				texTouch = this->_output->GetTexCPUFilterDstID(NDSDisplayID_Touch);
-				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texTouch);
-				glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, vfTouch->GetDstWidth(), vfTouch->GetDstHeight(), GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, vfTouch->GetDstBufferPtr());
-				
-				width[NDSDisplayID_Touch]  = (GLsizei)vfTouch->GetDstWidth();
-				height[NDSDisplayID_Touch] = (GLsizei)vfTouch->GetDstHeight();
-				isDisplayProcessedTouch = true;
-			}
+			texID = this->_output->GetTexCPUFilterDstID(displayID);
+			glBindTexture(GL_TEXTURE_RECTANGLE_ARB, texID);
+			glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, inoutWidth, inoutHeight, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, cpuFilter->GetDstBufferPtr());
 		}
+	}
+	
+	return texID;
+}
+
+void OGLDisplayLayer::ProcessOGL()
+{
+	const GPUClientFetchObject &fetchObj = this->_output->GetFetchObject();
+	OGLClientSharedData *sharedData = (OGLClientSharedData *)fetchObj.GetClientData();
+	const OGLFrameInfoFetch &fetchInfo = sharedData->GetFetchInfo();
+	
+	const ClientDisplayMode mode = this->_output->GetPresenterProperties().mode;
+	const bool useDeposterize = this->_output->GetSourceDeposterize();
+	
+	const NDSDisplayID selectedDisplaySource[2] = {
+		this->_output->GetSelectedDisplaySourceForDisplay(NDSDisplayID_Main),
+		this->_output->GetSelectedDisplaySourceForDisplay(NDSDisplayID_Touch)
+	};
+	
+	GLuint texMain  = (selectedDisplaySource[NDSDisplayID_Main]  == NDSDisplayID_Main)  ? fetchInfo.texID[NDSDisplayID_Main]  : fetchInfo.texID[NDSDisplayID_Touch];
+	GLuint texTouch = (selectedDisplaySource[NDSDisplayID_Touch] == NDSDisplayID_Touch) ? fetchInfo.texID[NDSDisplayID_Touch] : fetchInfo.texID[NDSDisplayID_Main];
+	
+	GLsizei width[2]  = { fetchInfo.width[selectedDisplaySource[NDSDisplayID_Main]],  fetchInfo.width[selectedDisplaySource[NDSDisplayID_Touch]] };
+	GLsizei height[2] = { fetchInfo.height[selectedDisplaySource[NDSDisplayID_Main]], fetchInfo.height[selectedDisplaySource[NDSDisplayID_Touch]] };
+	
+	// Run the video source filters and the pixel scalers
+	if (useDeposterize || (this->_output->GetPixelScaler() != VideoFilterTypeID_None))
+	{
+		const bool willFilterOnGPU = this->_output->WillFilterOnGPU();
+		
+		const bool shouldProcessDisplay[2] = {
+			fetchInfo.isDisplayProcessPossible[selectedDisplaySource[NDSDisplayID_Main]]  && this->_output->IsSelectedDisplayEnabled(NDSDisplayID_Main)  && (mode == ClientDisplayMode_Main  || mode == ClientDisplayMode_Dual),
+			fetchInfo.isDisplayProcessPossible[selectedDisplaySource[NDSDisplayID_Touch]] && this->_output->IsSelectedDisplayEnabled(NDSDisplayID_Touch) && (mode == ClientDisplayMode_Touch || mode == ClientDisplayMode_Dual) && (selectedDisplaySource[NDSDisplayID_Main] != selectedDisplaySource[NDSDisplayID_Touch])
+		};
+		
+		if (shouldProcessDisplay[NDSDisplayID_Main])
+		{
+			VideoFilter *vfMain = (willFilterOnGPU) ? NULL : this->_output->GetPixelScalerObject(NDSDisplayID_Main);
+			texMain = this->_ProcessDisplayByID_OGL(NDSDisplayID_Main, texMain, fetchInfo.bufferIndex, useDeposterize, this->_output->GetPixelScaler(), vfMain, width[NDSDisplayID_Main], height[NDSDisplayID_Main]);
+		}
+		
+		if (shouldProcessDisplay[NDSDisplayID_Touch])
+		{
+			VideoFilter *vfTouch = (willFilterOnGPU) ? NULL : this->_output->GetPixelScalerObject(NDSDisplayID_Touch);
+			texTouch = this->_ProcessDisplayByID_OGL(NDSDisplayID_Touch, texTouch, fetchInfo.bufferIndex, useDeposterize, this->_output->GetPixelScaler(), vfTouch, width[NDSDisplayID_Touch], height[NDSDisplayID_Touch]);
+		}
+		
+		// OpenGL shader-based filters can modify the viewport, so it needs to be reset here.
+		glViewport(0, 0, this->_output->GetViewportWidth(), this->_output->GetViewportHeight());
 	}
 	
 	// Set the final output texture IDs
@@ -7334,34 +8125,32 @@ void OGLDisplayLayer::ProcessOGL()
 	}
 	
 	// Update the texture coordinates
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB, this->_vboTexCoordID);
-	glBufferDataARB(GL_ARRAY_BUFFER_ARB, (4 * 8) * sizeof(GLfloat), NULL, GL_STREAM_DRAW_ARB);
-	float *texCoordPtr = (float *)glMapBufferARB(GL_ARRAY_BUFFER_ARB, GL_WRITE_ONLY_ARB);
+	glBindBuffer(GL_ARRAY_BUFFER, this->_vboTexCoordID);
+	glBufferData(GL_ARRAY_BUFFER, (4 * 8) * sizeof(GLfloat), NULL, GL_STREAM_DRAW);
+	float *texCoordPtr = (float *)glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY_ARB);
 	
 	this->_output->SetScreenTextureCoordinates((float)width[NDSDisplayID_Main],  (float)height[NDSDisplayID_Main],
 											   (float)width[NDSDisplayID_Touch], (float)height[NDSDisplayID_Touch],
 											   texCoordPtr);
 	
-	glUnmapBufferARB(GL_ARRAY_BUFFER_ARB);
+	glUnmapBuffer(GL_ARRAY_BUFFER);
 	
-	// OpenGL shader-based filters can modify the viewport, so it needs to be reset here.
-	glViewport(0, 0, this->_output->GetViewportWidth(), this->_output->GetViewportHeight());
-	
-	glFlush();
-	
-	OGLProcessedFrameInfo newFrameInfo;
-	newFrameInfo.bufferIndex = bufferIndex;
-	newFrameInfo.isMainDisplayProcessed  = isDisplayProcessedMain;
-	newFrameInfo.isTouchDisplayProcessed = isDisplayProcessedTouch;
+	OGLFrameInfoProcessed newFrameInfo;
+	newFrameInfo.sequenceNumber = fetchInfo.sequenceNumber;
+	newFrameInfo.backlightIntensity[NDSDisplayID_Main]  = fetchInfo.backlightIntensity[NDSDisplayID_Main];
+	newFrameInfo.backlightIntensity[NDSDisplayID_Touch] = fetchInfo.backlightIntensity[NDSDisplayID_Touch];
 	newFrameInfo.texID[NDSDisplayID_Main]  = texMain;
 	newFrameInfo.texID[NDSDisplayID_Touch] = texTouch;
 	
-	this->_output->SetProcessedFrameInfo(newFrameInfo);
+	this->_output->SetFrameInfoProcessed(newFrameInfo);
 }
 
 void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 {
+	const ClientDisplayPresenterProperties &cdpp = this->_output->GetPresenterProperties();
 	const bool isShaderSupported = this->_output->GetContextInfo()->IsShaderSupported();
+	
+	glDisable(GL_BLEND);
 	
 	if (isShaderSupported)
 	{
@@ -7373,9 +8162,13 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 			glUniform1i(this->_uniformRenderFlipped, (isRenderingFlipped) ? GL_TRUE : GL_FALSE);
 			this->_needUpdateViewport = false;
 		}
+		
+		if (this->_needUpdateRotationScale)
+		{
+			this->_UpdateRotationScaleOGL();
+		}
 	}
-	
-	if (this->_needUpdateViewport)
+	else
 	{
 		const GLdouble w = this->_output->GetViewportWidth();
 		const GLdouble h = this->_output->GetViewportHeight();
@@ -7392,12 +8185,10 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 			glOrtho(-w/2.0, -w/2.0 + w, -h/2.0, -h/2.0 + h, -1.0, 1.0);
 		}
 		
-		this->_needUpdateViewport = false;
-	}
-	
-	if (this->_needUpdateRotationScale)
-	{
 		this->_UpdateRotationScaleOGL();
+		
+		glDisable(GL_TEXTURE_2D);
+		glEnable(GL_TEXTURE_RECTANGLE_ARB);
 	}
 	
 	if (this->_needUpdateVertices)
@@ -7405,23 +8196,11 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 		this->_UpdateVerticesOGL();
 	}
 	
-	OGLClientFetchObject &fetchObj = (OGLClientFetchObject &)this->_output->GetFetchObject();
-	const NDSDisplayInfo &emuDisplayInfo = this->_output->GetEmuDisplayInfo();
-	const float backlightIntensity[2] = { emuDisplayInfo.backlightIntensity[NDSDisplayID_Main], emuDisplayInfo.backlightIntensity[NDSDisplayID_Touch] };
-	
-	const OGLProcessedFrameInfo processedInfo = this->_output->GetProcessedFrameInfo();
-	bool texFetchMainNeedsLock  = !processedInfo.isMainDisplayProcessed;
-	bool texFetchTouchNeedsLock = !processedInfo.isTouchDisplayProcessed;
-	const bool needsFetchBuffersLock = texFetchMainNeedsLock || texFetchTouchNeedsLock;
-	
-	if (needsFetchBuffersLock)
-	{
-		this->_output->ReadLockEmuFramebuffer(processedInfo.bufferIndex);
-	}
+	const OGLFrameInfoProcessed processedInfo = this->_output->GetFrameInfoProcessed();
 	
 	glBindVertexArrayDESMUME(this->_vaoMainStatesID);
 	
-	switch (this->_output->GetPresenterProperties().mode)
+	switch (cdpp.mode)
 	{
 		case ClientDisplayMode_Main:
 		{
@@ -7429,24 +8208,13 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 			{
 				if (isShaderSupported)
 				{
-					glUniform1f(this->_uniformBacklightIntensity, backlightIntensity[NDSDisplayID_Main]);
-				}
-				
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureWriteLock(NDSDisplayID_Main);
+					glUniform1f(this->_uniformBacklightIntensity, processedInfo.backlightIntensity[NDSDisplayID_Main]);
 				}
 				
 				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, processedInfo.texID[NDSDisplayID_Main]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter[NDSDisplayID_Main]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter[NDSDisplayID_Main]);
 				glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-				
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Main);
-					texFetchMainNeedsLock = false;
-				}
 			}
 			break;
 		}
@@ -7457,37 +8225,23 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 			{
 				if (isShaderSupported)
 				{
-					glUniform1f(this->_uniformBacklightIntensity, backlightIntensity[NDSDisplayID_Touch]);
-				}
-				
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureWriteLock(NDSDisplayID_Touch);
+					glUniform1f(this->_uniformBacklightIntensity, processedInfo.backlightIntensity[NDSDisplayID_Touch]);
 				}
 				
 				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, processedInfo.texID[NDSDisplayID_Touch]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter[NDSDisplayID_Touch]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter[NDSDisplayID_Touch]);
 				glDrawArrays(GL_TRIANGLE_STRIP, 4, 4);
-				
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Touch);
-					texFetchTouchNeedsLock = false;
-				}
 			}
 			break;
 		}
 			
 		case ClientDisplayMode_Dual:
 		{
-			const NDSDisplayID majorDisplayID = (this->_output->GetPresenterProperties().order == ClientDisplayOrder_MainFirst) ? NDSDisplayID_Main : NDSDisplayID_Touch;
-			const size_t majorDisplayVtx = (this->_output->GetPresenterProperties().order == ClientDisplayOrder_MainFirst) ? 8 : 12;
+			const NDSDisplayID majorDisplayID = (cdpp.order == ClientDisplayOrder_MainFirst) ? NDSDisplayID_Main : NDSDisplayID_Touch;
+			const size_t majorDisplayVtx = (cdpp.order == ClientDisplayOrder_MainFirst) ? 8 : 12;
 			
-			bool texFetchMainAlreadyLocked = false;
-			bool texFetchTouchAlreadyLocked = false;
-			
-			switch (this->_output->GetPresenterProperties().layout)
+			switch (cdpp.layout)
 			{
 				case ClientDisplayLayout_Hybrid_2_1:
 				case ClientDisplayLayout_Hybrid_16_9:
@@ -7497,32 +8251,13 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 					{
 						if (isShaderSupported)
 						{
-							glUniform1f(this->_uniformBacklightIntensity, backlightIntensity[majorDisplayID]);
-						}
-						
-						const bool texFetchMajorNeedsLock = (majorDisplayID == NDSDisplayID_Main) ? texFetchMainNeedsLock : texFetchTouchNeedsLock;
-						
-						if (texFetchMajorNeedsLock)
-						{
-							fetchObj.FetchTextureWriteLock(majorDisplayID);
+							glUniform1f(this->_uniformBacklightIntensity, processedInfo.backlightIntensity[majorDisplayID]);
 						}
 						
 						glBindTexture(GL_TEXTURE_RECTANGLE_ARB, processedInfo.texID[majorDisplayID]);
 						glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter[majorDisplayID]);
 						glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter[majorDisplayID]);
-						glDrawArrays(GL_TRIANGLE_STRIP, majorDisplayVtx, 4);
-						
-						if (texFetchMajorNeedsLock)
-						{
-							if (majorDisplayID == NDSDisplayID_Main)
-							{
-								texFetchMainAlreadyLocked = true;
-							}
-							else
-							{
-								texFetchTouchAlreadyLocked = true;
-							}
-						}
+						glDrawArrays(GL_TRIANGLE_STRIP, (GLint)majorDisplayVtx, 4);
 					}
 					break;
 				}
@@ -7535,48 +8270,26 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 			{
 				if (isShaderSupported)
 				{
-					glUniform1f(this->_uniformBacklightIntensity, backlightIntensity[NDSDisplayID_Main]);
-				}
-				
-				if (texFetchMainNeedsLock && !texFetchMainAlreadyLocked)
-				{
-					fetchObj.FetchTextureWriteLock(NDSDisplayID_Main);
+					glUniform1f(this->_uniformBacklightIntensity, processedInfo.backlightIntensity[NDSDisplayID_Main]);
 				}
 				
 				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, processedInfo.texID[NDSDisplayID_Main]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter[NDSDisplayID_Main]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter[NDSDisplayID_Main]);
 				glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-				
-				if (texFetchMainNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Main);
-					texFetchMainNeedsLock = false;
-				}
 			}
 			
 			if (this->_output->IsSelectedDisplayEnabled(NDSDisplayID_Touch))
 			{
 				if (isShaderSupported)
 				{
-					glUniform1f(this->_uniformBacklightIntensity, backlightIntensity[NDSDisplayID_Touch]);
-				}
-				
-				if (texFetchTouchNeedsLock && !texFetchTouchAlreadyLocked)
-				{
-					fetchObj.FetchTextureWriteLock(NDSDisplayID_Touch);
+					glUniform1f(this->_uniformBacklightIntensity, processedInfo.backlightIntensity[NDSDisplayID_Touch]);
 				}
 				
 				glBindTexture(GL_TEXTURE_RECTANGLE_ARB, processedInfo.texID[NDSDisplayID_Touch]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, this->_displayTexFilter[NDSDisplayID_Touch]);
 				glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, this->_displayTexFilter[NDSDisplayID_Touch]);
 				glDrawArrays(GL_TRIANGLE_STRIP, 4, 4);
-				
-				if (texFetchTouchNeedsLock)
-				{
-					fetchObj.FetchTextureUnlock(NDSDisplayID_Touch);
-					texFetchTouchNeedsLock = false;
-				}
 			}
 		}
 			
@@ -7585,9 +8298,4 @@ void OGLDisplayLayer::RenderOGL(bool isRenderingFlipped)
 	}
 	
 	glBindVertexArrayDESMUME(0);
-	
-	if (needsFetchBuffersLock)
-	{
-		this->_output->UnlockEmuFramebuffer(processedInfo.bufferIndex);
-	}
 }

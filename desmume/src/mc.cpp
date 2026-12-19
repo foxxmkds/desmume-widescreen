@@ -1,7 +1,7 @@
 /*
 	Copyright (C) 2006 thoduv
 	Copyright (C) 2006-2007 Theo Berkau
-	Copyright (C) 2008-2018 DeSmuME team
+	Copyright (C) 2008-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -88,6 +88,10 @@ static const u32 saveSizes[] = {512,			// 4k
 								0xFFFFFFFF};
 static const u32 saveSizes_count = ARRAY_SIZE(saveSizes);
 
+static const u32 MAX_NOGBA_PACKED_SIZE = MC_SIZE_512MBITS
+	+ ((MC_SIZE_512MBITS + 126) / 127) + 1;
+static const u32 MAX_NOGBA_FILE_SIZE = 0x50 + MAX_NOGBA_PACKED_SIZE;
+
 //the lookup table from user save types to save parameters
 const SAVE_TYPE save_types[] = {
 	{"Autodetect",		MC_TYPE_AUTODETECT,	1, 0},
@@ -121,35 +125,35 @@ void backup_setManualBackupType(int type)
 
 bool BackupDevice::save_state(EMUFILE &os)
 {
-	u32 savePos = fpMC->ftell();
-	std::vector<u8> data(fsize);
-	fpMC->fseek(0, SEEK_SET);
-	if(data.size()!=0)
-		fpMC->fread((char *)&data[0], fsize);
+	u32 savePos = this->_fpMC->ftell();
+	std::vector<u8> data(this->_fsize);
+	this->_fpMC->fseek(0, SEEK_SET);
+	if (data.size() != 0)
+		this->_fpMC->fread((char *)&data[0], this->_fsize);
 
 	u32 version = 5;
 	//v0
 	os.write_32LE(version);
-	os.write_bool32(write_enable);
-	os.write_32LE(com);
-	os.write_32LE(addr_size);
-	os.write_32LE(addr_counter);
-	os.write_32LE((u32)state);
+	os.write_bool32(this->_write_enable);
+	os.write_32LE(this->_com);
+	os.write_32LE(this->_addr_size);
+	os.write_32LE(this->_addr_counter);
+	os.write_32LE((u32)this->_state);
 	os.write_buffer(data);
-	os.write_buffer(data_autodetect);
+	os.write_buffer(this->_data_autodetect);
 	//v1
-	os.write_32LE(addr);
+	os.write_32LE(this->_addr);
 	//v2
-	os.write_u8(motionInitState);
-	os.write_u8(motionFlag);
+	os.write_u8(this->_motionInitState);
+	os.write_u8(this->_motionFlag);
 	//v3
-	os.write_bool32(reset_command_state);
+	os.write_bool32(this->_reset_command_state);
 	//v4
-	os.write_u8(write_protect);
+	os.write_u8(this->_write_protect);
 	//v5
 	os.write_32LE(savePos);
 
-	fpMC->fseek(savePos, SEEK_SET);
+	this->_fpMC->fseek(savePos, SEEK_SET);
 
 	data.clear();
 
@@ -163,59 +167,61 @@ bool BackupDevice::load_state(EMUFILE &is)
 	std::vector<u8> data;
 
 	if (is.read_32LE(version) != 1) return false;
+	if (version > 5) return false;
 
-	is.read_bool32(write_enable);
-	is.read_32LE(com);
-	is.read_32LE(addr_size);
-	is.read_32LE(addr_counter);
-	is.read_32LE(temp);
-	state = (STATE)temp;
-	is.read_buffer(data);
-	is.read_buffer(data_autodetect);
+	if (is.read_bool32(this->_write_enable) != 1) return false;
+	if (is.read_32LE(this->_com) != 1) return false;
+	if (is.read_32LE(this->_addr_size) != 1) return false;
+	if (is.read_32LE(this->_addr_counter) != 1) return false;
+	if (is.read_32LE(temp) != 1 || temp > RUNNING) return false;
+	this->_state = (STATE)temp;
+	if (is.read_buffer(data, MC_SIZE_512MBITS) != 1) return false;
+	if (is.read_buffer(this->_data_autodetect, MC_SIZE_512MBITS) != 1) return false;
+	if (this->_addr_size > 4 || this->_addr_counter > this->_addr_size) return false;
 
 	if (version >= 1)
-		is.read_32LE(addr);
+	{
+		if (is.read_32LE(this->_addr) != 1) return false;
+	}
 	
 	if (version >= 2)
 	{
-		is.read_u8(motionInitState);
-		is.read_u8(motionFlag);
+		if (is.read_u8(this->_motionInitState) != 1) return false;
+		if (is.read_u8(this->_motionFlag) != 1) return false;
 	}
 
 	if (version >= 3)
 	{
-		is.read_bool32(reset_command_state);
+		if (is.read_bool32(this->_reset_command_state) != 1) return false;
 	}
 
 	if (version >= 4)
 	{
-		is.read_u8(write_protect);
+		if (is.read_u8(this->_write_protect) != 1) return false;
 	}
 
-	fsize = data.size();
+	u32 savePosition = this->_addr;
+	if (version >= 5 && is.read_32LE(savePosition) != 1) return false;
+	if (savePosition > data.size()) return false;
+
+	this->_fsize = (u32)data.size();
 #ifndef _DONT_SAVE_BACKUP
-	fpMC->fseek(0, SEEK_SET);
+	this->_fpMC->fseek(0, SEEK_SET);
 	if (data.size() != 0)
-		fpMC->fwrite((char *)&data[0], fsize);
-	ensure(data.size(), fpMC);
+		this->_fpMC->fwrite((char *)&data[0], this->_fsize);
+	ensure((u32)data.size(), this->_fpMC);
 #endif
 
-	if (version >= 5)
-	{
-		is.read_32LE(temp);
-		fpMC->fseek(temp, SEEK_SET);
-	}
-	else
-		fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->fseek(savePosition, SEEK_SET);
 
-	return true;
+	return !is.fail();
 }
 
 BackupDevice::BackupDevice()
 {
-	fpMC = NULL;
-	fsize = 0;
-	addr_size = 0;
+	_fpMC = NULL;
+	_fsize = 0;
+	_addr_size = 0;
 
 	//default for most games; will be altered where appropriate
 	//usually 0xFF, but occasionally others. If these exceptions could be related to a particular backup memory type, that would be helpful.
@@ -227,10 +233,10 @@ BackupDevice::BackupDevice()
 
 	if (gameInfo.romsize == 0) return;
 
-	char buf[MAX_PATH] = {0};
-	memset(buf, 0, MAX_PATH);
-	path.getpathnoext(path.BATTERY, buf);
-	_fileName = std::string(buf) + ".dsv";
+	char filePathStr[MAX_PATH] = {0};
+	memset(filePathStr, 0, MAX_PATH);
+	path.getpathnoext(path.BATTERY, filePathStr);
+	_fileName = std::string(filePathStr) + ".dsv";
 
 	MCLOG("MC: %s\n", _fileName.c_str());
 
@@ -242,7 +248,7 @@ BackupDevice::BackupDevice()
 
 	if (fexists && CommonSettings.backupSave)
 	{
-		std::string tmp_fsav = std::string(buf) + ".dsv.bak";
+		std::string tmp_fsav = std::string(filePathStr) + ".dsv.bak";
 		EMUFILE_FILE in = EMUFILE_FILE(_fileName, "rb");
 		if (!in.fail())
 		{
@@ -272,22 +278,22 @@ BackupDevice::BackupDevice()
 	if (!fexists)
 	{
 		printf("BackupDevice: DeSmuME .dsv save file not found. Trying to load a .sav file.\n");
-		std::string tmp_fsav = std::string(buf) + ".sav";
+		std::string tmp_fsav = std::string(filePathStr) + ".sav";
 
 		EMUFILE_FILE fpTmp = EMUFILE_FILE(tmp_fsav, "rb");
 		if (!fpTmp.fail())
 		{
 			u32 sz = fpTmp.size();
 
-			if (sz > 0)
+			if (sz > 0 && sz <= MAX_NOGBA_FILE_SIZE)
 			{
 				EMUFILE_FILE fpOut = EMUFILE_FILE(_fileName, "wb");
 				if (!fpOut.fail())
 				{
-					u8 *buf = new u8[sz + 1];
-					if ((buf) && (fpTmp.fread(buf, sz) == sz))
+					u8 *fileData = new u8[sz + 1];
+					if ( (fileData != NULL) && (fpTmp.fread(fileData, sz) == sz) )
 					{
-						if (no_gba_unpack(buf, sz))
+						if (no_gba_unpack(fileData, sz))
 						{
 							printf("BackupDevice: Converting no$gba .sav file.\n");
 						}
@@ -299,17 +305,17 @@ BackupDevice::BackupDevice()
 							//sz = trim(buf, sz);
 						}
 
-						if (fpOut.fwrite(buf, sz) == sz)
+						if (fpOut.fwrite(fileData, sz) == sz)
 						{
 							u8 res = searchFileSaveType(sz);
 							if (res != 0xFF)
 							{
 								_info.type = (res + 1);
-								addr_size = _info.addr_size = save_types[_info.type].addr_size;
-								_info.size = fsize = sz;
-								fpMC = &fpOut; //so ensure() works
+								_addr_size = _info.addr_size = save_types[_info.type].addr_size;
+								_info.size = _fsize = sz;
+								_fpMC = &fpOut; //so ensure() works
 								ensure(sz, &fpOut);
-								fsize = 0;
+								_fsize = 0;
 							}
 							else
 								_info.type = 0;
@@ -320,39 +326,39 @@ BackupDevice::BackupDevice()
 							printf("BackupDevice: Error converting .sav file.\n");
 						}
 					}
-					delete [] buf;
+					delete [] fileData;
 				}
 			}
 		}
 	}
 
-	fpMC = new EMUFILE_FILE(_fileName, fexists?"rb+":"wb+");
-	const bool fileCanReadWrite = (fpMC->get_fp() != NULL);
+	_fpMC = new EMUFILE_FILE(_fileName, fexists?"rb+" : "wb+");
+	const bool fileCanReadWrite = (_fpMC->get_fp() != NULL);
 	if (!fileCanReadWrite)
 	{
-		delete fpMC;
-		fpMC = new EMUFILE_MEMORY();
+		delete _fpMC;
+		_fpMC = new EMUFILE_MEMORY();
 		printf("BackupDevice: WARNING! Failed to get read/write access to the save file! Will operate in RAM instead.\n");
 	}
 	
-	if (!fpMC->fail())
+	if (!_fpMC->fail())
 	{
-		fsize = fpMC->size();
-		if (fsize < saveSizes[0])
-			fpMC->truncate(0);
+		_fsize = _fpMC->size();
+		if (_fsize < saveSizes[0])
+			_fpMC->truncate(0);
 
 		if (readFooter() == 0)
-			fsize -= BackupDevice::GetDSVFooterSize();
+			_fsize -= BackupDevice::GetDSVFooterSize();
 		else
 		{
 			memset(&_info, 0, sizeof(_info));
-			fsize = 0;
+			_fsize = 0;
 		}
 	
-		fpMC->fseek(0, SEEK_SET);
+		_fpMC->fseek(0, SEEK_SET);
 
 		u32 left = 0;
-		if (CommonSettings.autodetectBackupMethod == 1)
+		if (CommonSettings.autodetectBackupMethod == BackupDeviceAutodetectMethod_Advanscene)
 		{
 			if (advsc.isLoaded())
 			{
@@ -364,8 +370,8 @@ BackupDevice::BackupDevice()
 					if (_info.size > adv_size)
 					{
 						_info.size = adv_size;
-						fpMC->truncate(adv_size);
-						ensure(adv_size, fpMC);
+						_fpMC->truncate(adv_size);
+						ensure(adv_size, _fpMC);
 					}
 					else
 						if (_info.size < adv_size)
@@ -375,16 +381,16 @@ BackupDevice::BackupDevice()
 							ensure(adv_size);
 						}
 
-					fsize = adv_size;
+					_fsize = adv_size;
 				}
 			}
 		}
 
-		addr_size = _info.addr_size;
-		_info.padSize = fsize;
+		_addr_size = _info.addr_size;
+		_info.padSize = _fsize;
 		//none of the other fields are used right now
 
-		if (CommonSettings.autodetectBackupMethod != 1 && _info.type == 0)
+		if ( (CommonSettings.autodetectBackupMethod != BackupDeviceAutodetectMethod_Advanscene) && (_info.type == 0) )
 		{
 			_info.type = searchFileSaveType(_info.size);
 			if (_info.type == 0xFF) _info.type = 0;
@@ -403,20 +409,20 @@ BackupDevice::BackupDevice()
 			printf("BackupDevice: size = %u %cbit\n", ss, _Mbit?'M':'K');
 	}
 
-	state = (fsize > 0)?RUNNING:DETECTING;
+	_state = (_fsize > 0) ? RUNNING : DETECTING;
 	reset();
 }
 
 BackupDevice::~BackupDevice()
 {
-	delete fpMC;
-	fpMC = NULL;
+	delete this->_fpMC;
+	this->_fpMC = NULL;
 }
 
 int BackupDevice::readFooter()
 {
 	// Check if the footer data exists.
-	if (fpMC->size() < BackupDevice::GetDSVFooterSize())
+	if (this->_fpMC->size() < BackupDevice::GetDSVFooterSize())
 	{
 		return -1;
 	}
@@ -425,8 +431,8 @@ int BackupDevice::readFooter()
 	const s32 cookieLen = (s32)strlen(kDesmumeSaveCookie);
 	char *sigbuf = new char[cookieLen];
 	
-	fpMC->fseek(-cookieLen, SEEK_END);
-	fpMC->fread(sigbuf, cookieLen);
+	this->_fpMC->fseek(-cookieLen, SEEK_END);
+	this->_fpMC->fread(sigbuf, cookieLen);
 	int cmp = memcmp(sigbuf,kDesmumeSaveCookie,cookieLen);
 	delete[] sigbuf;
 	
@@ -434,20 +440,20 @@ int BackupDevice::readFooter()
 		return -1;
 
 	//desmume format
-	fpMC->fseek(-cookieLen, SEEK_END);
-	fpMC->fseek(-4, SEEK_CUR);
+	this->_fpMC->fseek(-cookieLen, SEEK_END);
+	this->_fpMC->fseek(-4, SEEK_CUR);
 	
 	u32 version = 0xFFFFFFFF;
-	fpMC->read_32LE(version);
+	this->_fpMC->read_32LE(version);
 	if (version != 0)
 		return -2;
 
-	fpMC->fseek(-24, SEEK_CUR);
-	fpMC->read_32LE(this->_info.size);
-	fpMC->read_32LE(this->_info.padSize);
-	fpMC->read_32LE(this->_info.type);
-	fpMC->read_32LE(this->_info.addr_size);
-	fpMC->read_32LE(this->_info.mem_size);
+	this->_fpMC->fseek(-24, SEEK_CUR);
+	this->_fpMC->read_32LE(this->_info.size);
+	this->_fpMC->read_32LE(this->_info.padSize);
+	this->_fpMC->read_32LE(this->_info.type);
+	this->_fpMC->read_32LE(this->_info.addr_size);
+	this->_fpMC->read_32LE(this->_info.mem_size);
 
 	MCLOG("DeSmuME backup footer:\n");
 	MCLOG("\t* size:\t\t%u\n", this->_info.size);
@@ -462,7 +468,7 @@ int BackupDevice::readFooter()
 u8 BackupDevice::read()
 {
 	u8 val = 0xFF;
-	fpMC->read_u8(val);
+	this->_fpMC->read_u8(val);
 	
 	return val;
 }
@@ -471,8 +477,8 @@ u8 BackupDevice::readByte(u32 addr, const u8 init)
 {
 	u8 val = init;
 
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->read_u8(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->read_u8(val);
 	
 	return val;
 }
@@ -480,8 +486,8 @@ u16 BackupDevice::readWord(u32 addr, const u16 init)
 {
 	u16 val = init;
 
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->read_16LE(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->read_16LE(val);
 	
 	return val;
 }
@@ -489,8 +495,8 @@ u32 BackupDevice::readLong(u32 addr, const u32 init)
 {
 	u32 val = init;
 
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->read_32LE(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->read_32LE(val);
 	
 	return val;
 }
@@ -498,21 +504,21 @@ u32 BackupDevice::readLong(u32 addr, const u32 init)
 u8 BackupDevice::readByte(const u8 init)
 {
 	u8 val = init;
-	fpMC->read_u8(val);
+	this->_fpMC->read_u8(val);
 	
 	return val;
 }
 u16 BackupDevice::readWord(const u16 init)
 {
 	u16 val = init;
-	fpMC->read_16LE(val);
+	this->_fpMC->read_16LE(val);
 	
 	return val;
 }
 u32 BackupDevice::readLong(const u32 init)
 {
 	u32 val = init;
-	fpMC->read_32LE(val);
+	this->_fpMC->read_32LE(val);
 	
 	return val;
 }
@@ -523,59 +529,59 @@ bool  BackupDevice::write(u8 val)
 	return true;
 #endif
 
-	return (fpMC->fwrite(&val, 1) == 1);
+	return (this->_fpMC->fwrite(&val, 1) == 1);
 }
 
 void BackupDevice::writeByte(u32 addr, u8 val)
 {
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->write_u8(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->write_u8(val);
 }
 void BackupDevice::writeWord(u32 addr, u16 val)
 {
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->write_16LE(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->write_16LE(val);
 }
 void BackupDevice::writeLong(u32 addr, u32 val)
 {
-	fpMC->fseek(addr, SEEK_SET);
-	fpMC->write_32LE(val);
+	this->_fpMC->fseek(addr, SEEK_SET);
+	this->_fpMC->write_32LE(val);
 }
 
 void BackupDevice::writeByte(u8 val)
 {
-	fpMC->write_u8(val);
+	this->_fpMC->write_u8(val);
 }
 void BackupDevice::writeWord(u16 val)
 {
-	fpMC->write_16LE(val);
+	this->_fpMC->write_16LE(val);
 }
 void BackupDevice::writeLong(u32 val)
 {
-	fpMC->write_32LE(val);
+	this->_fpMC->write_32LE(val);
 }
 
 void BackupDevice::seek(u32 pos)
 {
-	fpMC->fseek(pos, SEEK_SET);
+	this->_fpMC->fseek(pos, SEEK_SET);
 }
 
 void BackupDevice::flushBackup()
 {
-	fpMC->fflush();
+	this->_fpMC->fflush();
 }
 
-bool BackupDevice::saveBuffer(u8 *data, u32 size, bool _rewind, bool _truncate)
+bool BackupDevice::saveBuffer(u8 *data, u32 size, bool willRewind, bool willTruncate)
 {
-	if (_rewind)
+	if (willRewind)
 	{
-		fpMC->fseek(0, SEEK_SET);
-		if (_truncate)
-			fpMC->truncate(0);
+		this->_fpMC->fseek(0, SEEK_SET);
+		if (willTruncate)
+			this->_fpMC->truncate(0);
 	}
-	fsize = size;
-	fpMC->fwrite(data, size);
-	ensure(size, fpMC);
+	this->_fsize = size;
+	this->_fpMC->fwrite(data, size);
+	ensure(size, this->_fpMC);
 	return true;
 }
 
@@ -586,53 +592,53 @@ void BackupDevice::movie_mode()
 
 void BackupDevice::reset_hardware()
 {
-	com = 0;
-	reset_command_state = false;
-	write_enable = FALSE;
-	write_protect = 0;
-	addr = addr_counter = 0;
+	this->_com = 0;
+	this->_reset_command_state = false;
+	this->_write_enable = FALSE;
+	this->_write_protect = 0;
+	this->_addr = this->_addr_counter = 0;
 
-	motionInitState = MOTION_INIT_STATE_IDLE;
-	motionFlag = MOTION_FLAG_NONE;
+	this->_motionInitState = MOTION_INIT_STATE_IDLE;
+	this->_motionFlag = MOTION_FLAG_NONE;
 }
 
 void BackupDevice::reset()
 {
 	reset_hardware();
-	data_autodetect.resize(0);
+	this->_data_autodetect.resize(0);
 
 	//if the user has requested a manual choice for backup type, and we havent imported a raw save file, then apply it now
-	if(state == DETECTING && CommonSettings.manualBackupType != MC_TYPE_AUTODETECT)
+	if ( (this->_state == DETECTING) && (CommonSettings.manualBackupType != MC_TYPE_AUTODETECT) )
 	{
-		state = RUNNING;
+		this->_state = RUNNING;
 		int savetype = save_types[CommonSettings.manualBackupType].media_type;
 		int savesize = save_types[CommonSettings.manualBackupType].size;
 		ensure((u32)savesize); //expand properly if necessary
-		addr_size = addr_size_for_old_save_type(savetype);
+		this->_addr_size = addr_size_for_old_save_type(savetype);
 	}
 
 	//automatically detect these hardcodes
-	if(state == DETECTING)
+	if (this->_state == DETECTING)
 	{
-		if(!memcmp(gameInfo.header.gameCode,"ASMK", 4)) addr_size = 1; //super mario 64 ds (KOR, which is different somehow)
-		else if(!memcmp(gameInfo.header.gameCode,"ASM", 3)) addr_size = 2; //super mario 64 ds
-		else if(!memcmp(gameInfo.header.gameCode,"BDE", 3)) addr_size = 2; // Dementium II
-		else if(!memcmp(gameInfo.header.gameCode,"AL3", 3)) addr_size = 1; //spongebob atlantis squarepantis.
-		else if(!memcmp(gameInfo.header.gameCode,"AH5", 3)) addr_size = 1; //over the hedge
-		else if(!memcmp(gameInfo.header.gameCode,"AVH", 3)) addr_size = 1; //over the hedge - Hammy Goes Nuts!
-		else if(!memcmp(gameInfo.header.gameCode,"AQ3", 3)) addr_size = 1; //spider-man 3
-		else if(!memcmp(gameInfo.header.gameCode,"BPV", 3)) addr_size = 2; //puzzler world (should be eeprom 64KBits)
+		if (!memcmp(gameInfo.header.gameCode,"ASMK", 4)) this->_addr_size = 1; //super mario 64 ds (KOR, which is different somehow)
+		else if (!memcmp(gameInfo.header.gameCode,"ASM", 3)) this->_addr_size = 2; //super mario 64 ds
+		else if (!memcmp(gameInfo.header.gameCode,"BDE", 3)) this->_addr_size = 2; // Dementium II
+		else if (!memcmp(gameInfo.header.gameCode,"AL3", 3)) this->_addr_size = 1; //spongebob atlantis squarepantis.
+		else if (!memcmp(gameInfo.header.gameCode,"AH5", 3)) this->_addr_size = 1; //over the hedge
+		else if (!memcmp(gameInfo.header.gameCode,"AVH", 3)) this->_addr_size = 1; //over the hedge - Hammy Goes Nuts!
+		else if (!memcmp(gameInfo.header.gameCode,"AQ3", 3)) this->_addr_size = 1; //spider-man 3
+		else if (!memcmp(gameInfo.header.gameCode,"BPV", 3)) this->_addr_size = 2; //puzzler world (should be eeprom 64KBits)
 		
 		//if we found a whitelist match, we dont need to run detection
-		if(addr_size) state = RUNNING;
+		if (this->_addr_size) this->_state = RUNNING;
 	}
 }
 
 void BackupDevice::close_rom()
 {
-	fpMC->fflush();
-	delete fpMC;
-	fpMC = NULL;
+	this->_fpMC->fflush();
+	delete this->_fpMC;
+	this->_fpMC = NULL;
 }
 
 //todo - this function is horrible. it's only needed due to our big disorganization between save types and sizes.
@@ -652,27 +658,27 @@ u8 BackupDevice::searchFileSaveType(u32 size)
 
 void BackupDevice::detect()
 {
-	if (!reset_command_state) return;
+	if (!this->_reset_command_state) return;
 
-	if(state == DETECTING && data_autodetect.size()>0)
+	if ( (this->_state == DETECTING) && (this->_data_autodetect.size() > 0) )
 	{
 		//we can now safely detect the save address size
-		u32 autodetect_size = data_autodetect.size();
+		u32 autodetect_size = (u32)this->_data_autodetect.size();
 
-		printf("Autodetecting with autodetect_size=%d\n",autodetect_size);
+		printf("Autodetecting with autodetect_size=%u\n", autodetect_size);
 
 		//detect based on rules
 		switch(autodetect_size)
 		{
 			case 0:
 			case 1:
-				addr_size = 1; //choose 1 just to keep the busted savefile from growing too big
+				this->_addr_size = 1; //choose 1 just to keep the busted savefile from growing too big
 				msgbox->error("Catastrophic error while autodetecting save type.\nIt will need to be specified manually\n");
 				break;
 
 			case 2:
 				 //the modern typical case for small eeproms
-				addr_size = 1;
+				this->_addr_size = 1;
 				break;
 
 			case 3:
@@ -680,18 +686,18 @@ void BackupDevice::detect()
 				//but unfortunately we select this case on accident sometimes when what it meant to do was present the archaic 1+2 case
 				//(the archaic 1+2 case is: specifying one address byte, and then reading the first two bytes, instead of the first one byte, as most other games would do.)
 				//so, we're gonna hack in checks for the games that are doing this
-				addr_size = 2;
+				this->_addr_size = 2;
 				break;
 
 			case 4:
 				//a modern typical case
-				addr_size = 3;
+				this->_addr_size = 3;
 
 				break;
 			default:
 				//the archaic case: write the address and then some modulo-4 number of bytes
 				//why modulo 4? who knows.
-				addr_size = autodetect_size & 3;
+				this->_addr_size = autodetect_size & 3;
 
 				//SM64 (KOR) makes it here with autodetect_size=11 and nothing interesting in the buffer
 				//we whitelisted it earlier though
@@ -699,22 +705,22 @@ void BackupDevice::detect()
 				break;
 		}
 
-		state = RUNNING;
-		data_autodetect.resize(0);
+		this->_state = RUNNING;
+		this->_data_autodetect.resize(0);
 	}
 }
 
 void BackupDevice::checkReset()
 {
-	if (reset_command_state)
+	if (this->_reset_command_state)
 	{
 		//printf("MC  : reset command\n");
 
-		if(com == BM_CMD_WRITELOW || com == BM_CMD_WRITEHIGH)
-			fpMC->fflush();
+		if ( (this->_com == BM_CMD_WRITELOW) || (this->_com == BM_CMD_WRITEHIGH) )
+			this->_fpMC->fflush();
 		
-		com = 0;
-		reset_command_state = false;
+		this->_com = 0;
+		this->_reset_command_state = false;
 	}
 }
 
@@ -724,82 +730,82 @@ u8 BackupDevice::data_command(u8 val, u8 PROCNUM)
 
 #ifdef _ENABLE_MOTION
 	//motion: some guessing here... hope it doesn't break anything
-	if(com == BM_CMD_READLOW && motionInitState == MOTION_INIT_STATE_RECEIVED_4_B && val == 0)
+	if (com == BM_CMD_READLOW && this->_motionInitState == MOTION_INIT_STATE_RECEIVED_4_B && val == 0)
 	{
-		motionInitState = MOTION_INIT_STATE_IDLE;
-		motionFlag |= MOTION_FLAG_ENABLED;
+		this->_motionInitState = MOTION_INIT_STATE_IDLE;
+		this->_motionFlag |= MOTION_FLAG_ENABLED;
 		//return 0x04; //return 0x04 to enable motion!!!!!
 		return 0; //but we return 0 to disable it! since we don't emulate it anyway
 	}
 
 	//if the game firmly believes we have motion support, then ignore all motion commands, since theyre not emulated.
-	if(motionFlag & MOTION_FLAG_SENSORMODE)
+	if (this->_motionFlag & MOTION_FLAG_SENSORMODE)
 	{
 		return 0;
 	}
 #endif
 
-	switch (com)
+	switch (this->_com)
 	{
 		case BM_CMD_WRITESTATUS:
 			//printf("MC%c: write status %02X\n", PROCNUM?'7':'9', val);
-			write_protect = (val & 0xFC);
+			this->_write_protect = (val & 0xFC);
 		break;
 
 		case BM_CMD_WRITELOW:
 		case BM_CMD_READLOW:
 			//handle data or address
-			if(state == DETECTING)
+			if (this->_state == DETECTING)
 			{
-				if(com == BM_CMD_WRITELOW)
+				if (this->_com == BM_CMD_WRITELOW)
 					printf("MC%c: Unexpected backup device initialization sequence using writes!\n", PROCNUM?'7':'9');
 
 				//just buffer the data until we're no longer detecting
-				data_autodetect.push_back(val);
+				this->_data_autodetect.push_back(val);
 				detect();
 				val = 0xFF;
 			}
 			else
 			{
-				if(addr_counter<addr_size)
+				if (this->_addr_counter < this->_addr_size)
 				{
 					//continue building address
-					addr <<= 8;
-					addr |= val;
-					addr_counter++;
+					this->_addr <<= 8;
+					this->_addr |= val;
+					this->_addr_counter++;
 					val = 0xFF;
 
 					//if we just finished building the address, seek the FP
-					if (addr_counter == addr_size)
-						fpMC->fseek(addr, SEEK_SET);
+					if (this->_addr_counter == this->_addr_size)
+						this->_fpMC->fseek(this->_addr, SEEK_SET);
 				}
 				else
 				{
 					//why does tomb raider underworld access 0x180 and go clear through to 0x280?
 					//should this wrap around at 0 or at 0x100?
 					//TODO - dont other backup memory types have similar wraparound issues?
-					if(addr_size == 1)
+					if (this->_addr_size == 1)
 					{
-						addr &= 0x1FF;
+						this->_addr &= 0x1FF;
 						//since we changed the address unexpectedly (non-sequentially), be sure to seek the FP
-						fpMC->fseek(addr, SEEK_SET);
+						this->_fpMC->fseek(this->_addr, SEEK_SET);
 					}
 
 					//if we're writing a byte at address 0, we need to ensure that we have at least 1 byte in the file (IOW, ensure to size addr+1 == 0+1)
-					ensure(addr+1);
+					ensure(this->_addr + 1);
 
-					if(com == BM_CMD_READLOW)
+					if (this->_com == BM_CMD_READLOW)
 					{
 						val = read();
 						//MCLOG("BACKUP: Read at 0x%08X, value 0x%02X\n", addr, val);
 					}
 					else 
-						if(write_enable)
+						if (this->_write_enable)
 						{
 							write(val);
 							//MCLOG("BACKUP: Write to %08X, value %02Xh\n", addr, val);
 						}
-					addr++;
+					this->_addr++;
 				}
 			}
 		break;
@@ -807,26 +813,26 @@ u8 BackupDevice::data_command(u8 val, u8 PROCNUM)
 		case BM_CMD_READSTATUS:
 			//handle request to read status
 			//LOG("Backup Memory Read Status: %02X\n", write_enable << 1);
-			val = (write_enable << 1) | write_protect;
+			val = (this->_write_enable << 1) | this->_write_protect;
 		break;
 
 		case BM_CMD_IRDA:
-			printf("MC%c: Unverified Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
+			printf("MC%c: Unverified Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', this->_com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
 			val = 0xAA;
 		break;
 
 		default:
-			if (com != 0)
+			if (this->_com != 0)
 			{
-				printf("MC%c: Unhandled Backup Memory command %02X, value %02X (PC:%08X)\n", PROCNUM?'7':'9', com, val, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
+				printf("MC%c: Unhandled Backup Memory command %02X, value %02X (PC:%08X)\n", PROCNUM?'7':'9', this->_com, val, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
 				break;
 			}
 
-			com = val;
+			this->_com = val;
 			val = 0xFF;
 
 			//there is no current command. receive one
-			switch (com)
+			switch (this->_com)
 			{
 				case BM_CMD_NOP: break;
 
@@ -834,36 +840,36 @@ u8 BackupDevice::data_command(u8 val, u8 PROCNUM)
 
 #ifdef _ENABLE_MOTION
 				case 0xFE:
-					if(motionInitState == MOTION_INIT_STATE_IDLE) { motionInitState = MOTION_INIT_STATE_FE; return 0; }
+					if (this->_motionInitState == MOTION_INIT_STATE_IDLE) { this->_motionInitState = MOTION_INIT_STATE_FE; return 0; }
 					break;
 				case 0xFD:
-					if(motionInitState == MOTION_INIT_STATE_FE) { motionInitState = MOTION_INIT_STATE_FD; return 0; }
+					if (this->_motionInitState == MOTION_INIT_STATE_FE) { this->_motionInitState = MOTION_INIT_STATE_FD; return 0; }
 					break;
 				case 0xFB:
-					if(motionInitState == MOTION_INIT_STATE_FD) { motionInitState = MOTION_INIT_STATE_FB; return 0; }
+					if (this->_motionInitState == MOTION_INIT_STATE_FD) { this->_motionInitState = MOTION_INIT_STATE_FB; return 0; }
 					break;
 				case 0xF8:
 					//enable sensor mode
-					if(motionInitState == MOTION_INIT_STATE_FD) 
+					if (this->_motionInitState == MOTION_INIT_STATE_FD)
 					{
-						motionInitState = MOTION_INIT_STATE_IDLE;
-						motionFlag |= MOTION_FLAG_SENSORMODE;
+						this->_motionInitState = MOTION_INIT_STATE_IDLE;
+						this->_motionFlag |= MOTION_FLAG_SENSORMODE;
 						return 0;
 					}
 					break;
 				case 0xF9:
 					//disable sensor mode
-					if(motionInitState == MOTION_INIT_STATE_FD) 
+					if (this->_motionInitState == MOTION_INIT_STATE_FD)
 					{
-						motionInitState = MOTION_INIT_STATE_IDLE;
-						motionFlag &= ~MOTION_FLAG_SENSORMODE;
+						this->_motionInitState = MOTION_INIT_STATE_IDLE;
+						this->_motionFlag &= ~MOTION_FLAG_SENSORMODE;
 						return 0;
 					}
 					break;
 #endif
 
 				case BM_CMD_IRDA:
-					printf("MC%c: Unverified Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
+					printf("MC%c: Unverified Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', this->_com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
 					
 					val = 0xAA;
 					break;
@@ -871,48 +877,48 @@ u8 BackupDevice::data_command(u8 val, u8 PROCNUM)
 				case BM_CMD_WRITEDISABLE:
 					//printf("MC%c: write disable\n", PROCNUM?'7':'9');
 #ifdef _ENABLE_MOTION
-					switch (motionInitState)
+					switch (this->_motionInitState)
 					{
-						case MOTION_INIT_STATE_IDLE: motionInitState = MOTION_INIT_STATE_RECEIVED_4; break;
-						case MOTION_INIT_STATE_RECEIVED_4: motionInitState = MOTION_INIT_STATE_RECEIVED_4_B; break;
+						case MOTION_INIT_STATE_IDLE: this->_motionInitState = MOTION_INIT_STATE_RECEIVED_4; break;
+						case MOTION_INIT_STATE_RECEIVED_4: this->_motionInitState = MOTION_INIT_STATE_RECEIVED_4_B; break;
 					}
 #endif
-					write_enable = FALSE;
+					this->_write_enable = FALSE;
 					break;
 								
 				case BM_CMD_READSTATUS: break;
 
 				case BM_CMD_WRITEENABLE:
 					//printf("MC%c: write enable\n", PROCNUM?'7':'9');
-					write_enable = TRUE;
+					this->_write_enable = TRUE;
 					break;
 
 				case BM_CMD_WRITELOW:
 				case BM_CMD_READLOW:
 					//printf("XLO: %08X\n",addr);
-					addr_counter = 0;
-					addr = 0;
+					this->_addr_counter = 0;
+					this->_addr = 0;
 					break;
 
 				case BM_CMD_WRITEHIGH:
 				case BM_CMD_READHIGH:
 					//printf("XHI: %08X\n",addr);
-					if(com == BM_CMD_WRITEHIGH) com = BM_CMD_WRITELOW;
-					if(com == BM_CMD_READHIGH) com = BM_CMD_READLOW;
-					addr_counter = 0;
-					addr = 0;
-					if(addr_size==1)
+					if (this->_com == BM_CMD_WRITEHIGH) this->_com = BM_CMD_WRITELOW;
+					if (this->_com == BM_CMD_READHIGH) this->_com = BM_CMD_READLOW;
+					this->_addr_counter = 0;
+					this->_addr = 0;
+					if (this->_addr_size == 1)
 					{
 						//"write command that's only available on ST M95040-W that I know of"
 						//this makes sense, since this device would only have a 256 bytes address space with writelow
 						//and writehigh would allow access to the upper 256 bytes
 						//but it was detected in pokemon diamond also during the main save process
-						addr = 0x1;
+						this->_addr = 0x1;
 					}
 					break;
 
 				default:
-					printf("MC%c: Unhandled Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
+					printf("MC%c: Unhandled Backup Memory command: %02X FROM %08X\n", PROCNUM?'7':'9', this->_com, PROCNUM?NDS_ARM7.instruct_adr:NDS_ARM9.instruct_adr);
 					break;
 			} //switch(val)
 		break;
@@ -920,7 +926,7 @@ u8 BackupDevice::data_command(u8 val, u8 PROCNUM)
 
 #ifdef _ENABLE_MOTION
 	//motion control state machine broke, return to ground
-	motionInitState = MOTION_INIT_STATE_IDLE;
+	this->_motionInitState = MOTION_INIT_STATE_IDLE;
 #endif
 
 	checkReset();
@@ -936,18 +942,18 @@ void BackupDevice::ensure(u32 addr, EMUFILE *fpOut)
 
 void BackupDevice::ensure(u32 addr, u8 val, EMUFILE *fpOut)
 {
-	if (!fpOut && (addr < fsize)) return;
+	if (!fpOut && (addr < this->_fsize)) return;
 
-	EMUFILE *fp = (fpOut != NULL) ? fpOut : fpMC;
+	EMUFILE *fp = (fpOut != NULL) ? fpOut : this->_fpMC;
 
 #ifndef _DONT_SAVE_BACKUP
-	fp->fseek(fsize, SEEK_SET);
+	fp->fseek(this->_fsize, SEEK_SET);
 #endif
 	
 	u32 padSize = pad_up_size(addr);
-	u32 size = padSize - fsize;
-	this->_info.padSize = this->_info.size = fsize = padSize;
-	int type = searchFileSaveType(fsize);
+	u32 size = padSize - this->_fsize;
+	this->_info.padSize = this->_info.size = this->_fsize = padSize;
+	int type = searchFileSaveType(this->_fsize);
 	if (type != 0xFF) this->_info.type = (type + 1);
 
 #ifndef _DONT_SAVE_BACKUP
@@ -966,7 +972,7 @@ void BackupDevice::ensure(u32 addr, u8 val, EMUFILE *fpOut)
 	fp->write_32LE(addr);			//the size of data that has actually been written
 	fp->write_32LE(padSize);			//the size we padded it to
 	fp->write_32LE(this->_info.type);		//save memory type
-	fp->write_32LE(addr_size);
+	fp->write_32LE(this->_addr_size);
 	fp->write_32LE(this->_info.size);		//save memory size
 	fp->write_32LE((u32)0);		//version number
 	fp->fprintf("%s", kDesmumeSaveCookie); //this is what we'll use to recognize the desmume format save
@@ -979,7 +985,7 @@ void BackupDevice::ensure(u32 addr, u8 val, EMUFILE *fpOut)
 	//IDEALLY, no assumptions about the file pointer can be made.
 	//but someone (actually, not really) so very carefully profiled the save IO code and discovered that not fseeking for every byte read/write was a great optimization.
 	//so, now all this code is depending/assuming on the FP being kept in a precise position, and I dont think its smart to change the main user of this assumption to paper over this bug by making it fseek before read/write, while leaving other unknown assuming clients intact
-	fpMC->fseek(addr-1, SEEK_SET);
+	this->_fpMC->fseek(addr-1, SEEK_SET);
 #endif
 }
 
@@ -1126,136 +1132,162 @@ bool BackupDevice::exportData(const char *filename)
 const char no_GBA_HEADER_ID[] = "NocashGbaBackupMediaSavDataFile";
 const char no_GBA_HEADER_SRAM_ID[] = "SRAM";
 
+struct NoGbaSaveInfo
+{
+	u32 compressionMethod;
+	u32 packedSize;
+	u32 unpackedSize;
+	size_t dataOffset;
+};
+
+static u32 readNoGbaU32(const u8 *data)
+{
+	u32 value;
+	memcpy(&value, data, sizeof(value));
+	return LE_TO_LOCAL_32(value);
+}
+
+static u16 readNoGbaU16(const u8 *data)
+{
+	u16 value;
+	memcpy(&value, data, sizeof(value));
+	return LE_TO_LOCAL_16(value);
+}
+
+static bool readNoGbaSaveInfo(const u8 *data, size_t dataSize, NoGbaSaveInfo &info)
+{
+	if (data == NULL || dataSize < 0x4C) return false;
+	if (memcmp(data, no_GBA_HEADER_ID, 0x1F) != 0) return false;
+	if (data[0x1F] != 0x1A) return false;
+	if (memcmp(data + 0x40, no_GBA_HEADER_SRAM_ID, 4) != 0) return false;
+
+	info.compressionMethod = readNoGbaU32(data + 0x44);
+	if (info.compressionMethod == 0)
+	{
+		info.packedSize = readNoGbaU32(data + 0x48);
+		info.unpackedSize = info.packedSize;
+		info.dataOffset = 0x4C;
+	}
+	else if (info.compressionMethod == 1)
+	{
+		if (dataSize < 0x50) return false;
+		info.packedSize = readNoGbaU32(data + 0x48);
+		info.unpackedSize = readNoGbaU32(data + 0x4C);
+		info.dataOffset = 0x50;
+
+		const u64 maximumPackedSize = ((u64)info.unpackedSize * 2) + 1;
+		if (info.packedSize == 0 || info.packedSize > MAX_NOGBA_PACKED_SIZE || info.packedSize > maximumPackedSize)
+			return false;
+	}
+	else
+	{
+		return false;
+	}
+
+	return info.unpackedSize > 0 && info.unpackedSize <= MC_SIZE_512MBITS;
+}
+
+static bool hasNoGbaData(const NoGbaSaveInfo &info, size_t dataSize)
+{
+	return info.dataOffset <= dataSize && info.packedSize <= dataSize - info.dataOffset;
+}
+
 u32 BackupDevice::get_save_nogba_size(const char* fname)
 {
 	FILE *fsrc = fopen(fname, "rb");
-	if (fsrc)
-	{
-		char src[0x50] = {0};
-		u32 fsize = 0;
-		fseek(fsrc, 0, SEEK_END);
-		fsize = ftell(fsrc);
-		fseek(fsrc, 0, SEEK_SET);
-		if (fsize < 0x50) { fclose(fsrc); return 0xFFFFFFFF; }
-		memset(&src[0], 0, sizeof(src));
-		if (fread(src, 1, sizeof(src), fsrc) != sizeof(src))  { fclose(fsrc); return 0xFFFFFFFF; }
+	if (fsrc == NULL) return 0xFFFFFFFF;
 
-		for (u8 i = 0; i < 0x1F; i++)
-			if (src[i] != no_GBA_HEADER_ID[i]) { fclose(fsrc); return 0xFFFFFFFF; }
-		if (src[0x1F] != 0x1A) { fclose(fsrc); return 0xFFFFFFFF; }
-		for (int i = 0; i < 0x4; i++)
-			if (src[i+0x40] != no_GBA_HEADER_SRAM_ID[i]) { fclose(fsrc); return 0xFFFFFFFF; }
-		
-		u32 compressMethod = *((u32*)(src+0x44));
-		if (compressMethod == 0)
-			{ fclose(fsrc); return *((u32*)(src+0x48)); }
-		else
-			if (compressMethod == 1)
-				{ fclose(fsrc); return *((u32*)(src+0x4C)); }
+	if (fseek(fsrc, 0, SEEK_END) != 0)
+	{
 		fclose(fsrc);
+		return 0xFFFFFFFF;
 	}
-	return 0xFFFFFFFF;
+
+	const long fileSize = ftell(fsrc);
+	if (fileSize < 0 || (u64)fileSize > MAX_NOGBA_FILE_SIZE || fseek(fsrc, 0, SEEK_SET) != 0)
+	{
+		fclose(fsrc);
+		return 0xFFFFFFFF;
+	}
+
+	u8 header[0x50] = {0};
+	const size_t headerSize = (size_t)fileSize < sizeof(header) ? (size_t)fileSize : sizeof(header);
+	const bool readSucceeded = fread(header, 1, headerSize, fsrc) == headerSize;
+	fclose(fsrc);
+
+	NoGbaSaveInfo info;
+	if (!readSucceeded || !readNoGbaSaveInfo(header, headerSize, info) || !hasNoGbaData(info, (size_t)fileSize))
+		return 0xFFFFFFFF;
+
+	return info.unpackedSize;
 }
 
-u32 BackupDevice::get_save_nogba_size(u8 *data)
+u32 BackupDevice::get_save_nogba_size(const u8 *data, u32 dataSize)
 {
-	for (u8 i = 0; i < 0x1F; i++)
-		if (data[i] != no_GBA_HEADER_ID[i]) return 0xFFFFFFFF;
-	if (data[0x1F] != 0x1A) return 0xFFFFFFFF;
-	for (int i = 0; i < 0x4; i++)
-		if (data[i+0x40] != no_GBA_HEADER_SRAM_ID[i]) return 0xFFFFFFFF;
-	
-	u32 compressMethod = *((u32*)(data+0x44));
-	if (compressMethod == 0)
-		return *((u32*)(data+0x48));
-	if (compressMethod == 1)
-		return *((u32*)(data+0x4C));
-
-	return 0xFFFFFFFF;
+	NoGbaSaveInfo info;
+	if (!readNoGbaSaveInfo(data, dataSize, info) || !hasNoGbaData(info, dataSize)) return 0xFFFFFFFF;
+	return info.unpackedSize;
 }
 
-static int no_gba_unpackSAV(void *in_buf, u32 fsize, void *out_buf, u32 &size)
+static bool no_gba_unpackSAV(const u8 *src, size_t srcSize, u8 *dst, size_t dstCapacity, u32 &size)
 {
-	u8	*src = (u8 *)in_buf;
-	u8	*dst = (u8 *)out_buf;
-	u32 src_pos = 0;
-	u32 dst_pos = 0;
-	u8	cc = 0;
-	u32	size_unpacked = 0;
-	u32	size_packed = 0;
-	u32	compressMethod = 0;
+	NoGbaSaveInfo info;
+	if (!readNoGbaSaveInfo(src, srcSize, info) || !hasNoGbaData(info, srcSize)) return false;
+	if (dst == NULL || info.unpackedSize > dstCapacity) return false;
 
-	if (fsize < 0x50) return (1);
-
-	for (int i = 0; i < 0x1F; i++)
+	if (info.compressionMethod == 0)
 	{
-		if (src[i] != no_GBA_HEADER_ID[i]) return (2);
-	}
-	if (src[0x1F] != 0x1A) return (2);
-	for (int i = 0; i < 0x4; i++)
-	{
-		if (src[i+0x40] != no_GBA_HEADER_SRAM_ID[i]) return (3);
+		memcpy(dst, src + info.dataOffset, info.unpackedSize);
+		size = info.unpackedSize;
+		return true;
 	}
 
-	compressMethod = *((u32*)(src+0x44));
+	size_t srcPos = info.dataOffset;
+	const size_t srcEnd = info.dataOffset + info.packedSize;
+	size_t dstPos = 0;
 
-	if (compressMethod == 0)				// unpacked
+	while (srcPos < srcEnd)
 	{
-		size_unpacked = *((u32*)(src+0x48));
-		src_pos = 0x4C;
-		for (u32 i = 0; i < size_unpacked; i++)
+		const u8 control = src[srcPos++];
+		if (control == 0)
 		{
-			dst[dst_pos++] = src[src_pos++];
+			if (dstPos != info.unpackedSize) return false;
+			size = (u32)dstPos;
+			return true;
 		}
-		size = dst_pos;
-		return (0);
-	}
 
-	if (compressMethod == 1)				// packed (method 1)
-	{
-		size_packed = *((u32*)(src+0x48));
-		size_unpacked = *((u32*)(src+0x4C));
-
-		src_pos = 0x50;
-		while (true)
+		size_t count;
+		if (control == 0x80)
 		{
-			cc = src[src_pos++];
-			
-			if (cc == 0) 
-			{
-				size = dst_pos;
-				return (0);
-			}
-
-			if (cc == 0x80)
-			{
-				u16 tsize = *((u16*)(src+src_pos+1));
-				for (int t = 0; t < tsize; t++)
-					dst[dst_pos++] = src[src_pos];
-				src_pos += 3;
-				continue;
-			}
-
-			if (cc > 0x80)		// repeat
-			{
-				cc -= 0x80;
-				for (int t = 0; t < cc; t++)
-					dst[dst_pos++] = src[src_pos];
-				src_pos++;
-				continue;
-			}
-			// copy
-			for (int t = 0; t < cc; t++)
-				dst[dst_pos++] = src[src_pos++];
+			if (srcEnd - srcPos < 3) return false;
+			count = readNoGbaU16(src + srcPos + 1);
+			if (count == 0 || count > info.unpackedSize - dstPos) return false;
+			memset(dst + dstPos, src[srcPos], count);
+			srcPos += 3;
 		}
-		size = dst_pos;
-		return (0);
+		else if (control > 0x80)
+		{
+			count = control - 0x80;
+			if (srcPos >= srcEnd || count > info.unpackedSize - dstPos) return false;
+			memset(dst + dstPos, src[srcPos++], count);
+		}
+		else
+		{
+			count = control;
+			if (count > srcEnd - srcPos || count > info.unpackedSize - dstPos) return false;
+			memcpy(dst + dstPos, src + srcPos, count);
+			srcPos += count;
+		}
+		dstPos += count;
 	}
-	return (200);
+
+	return false;
 }
 
 u32 BackupDevice::trim(void *buf, u32 size)
 {
+	if (buf == NULL || size < 16) return size;
+
 	u32 rows = size / 16;
 	u32 pos = (size - 16);
 	u8	*src = (u8*)buf;
@@ -1289,66 +1321,86 @@ u32 BackupDevice::fillLeft(u32 size)
 
 bool BackupDevice::import_no_gba(const char *fname, u32 force_size)
 {
-	FILE	*fsrc = fopen(fname, "rb");
-	u8		*in_buf = NULL;
-	u8		*out_buf = NULL;
+	FILE *fsrc = fopen(fname, "rb");
+	if (fsrc == NULL) return false;
 
-	if (fsrc)
+	if (fseek(fsrc, 0, SEEK_END) != 0)
 	{
-		u32 fsize = 0;
-		fseek(fsrc, 0, SEEK_END);
-		fsize = ftell(fsrc);
-		fseek(fsrc, 0, SEEK_SET);
-		//printf("Open %s file (size %i bytes)\n", fname, fsize);
-
-		in_buf = new u8 [fsize];
-
-		if (fread(in_buf, 1, fsize, fsrc) == fsize)
-		{
-			out_buf = new u8 [8 * 1024 * 1024 / 8];
-			u32 size = 0;
-
-			memset(out_buf, 0xFF, 8 * 1024 * 1024 / 8);
-			if (no_gba_unpackSAV(in_buf, fsize, out_buf, size) == 0)
-			{
-				if (force_size > 0)
-					size = force_size;
-				//printf("New size %i byte(s)\n", size);
-				size = trim(out_buf, size);
-				//printf("--- new size after trim %i byte(s)\n", size);
-				size = fillLeft(size);
-				//printf("--- new size after fill %i byte(s)\n", size);
-				raw_applyUserSettings(size, (force_size > 0));
-				saveBuffer(out_buf, size, true, true);
-
-				if (in_buf) delete [] in_buf;
-				if (out_buf) delete [] out_buf;
-				fclose(fsrc);
-				return true;
-			}
-			if (out_buf) delete [] out_buf;
-		}
-		if (in_buf) delete [] in_buf;
 		fclose(fsrc);
+		return false;
 	}
-	return false;
+
+	const long fileSize = ftell(fsrc);
+	if (fileSize < 0 || (u64)fileSize > MAX_NOGBA_FILE_SIZE || fseek(fsrc, 0, SEEK_SET) != 0)
+	{
+		fclose(fsrc);
+		return false;
+	}
+
+	u8 header[0x50] = {0};
+	const size_t headerSize = (size_t)fileSize < sizeof(header) ? (size_t)fileSize : sizeof(header);
+	if (fread(header, 1, headerSize, fsrc) != headerSize)
+	{
+		fclose(fsrc);
+		return false;
+	}
+
+	NoGbaSaveInfo info;
+	if (!readNoGbaSaveInfo(header, headerSize, info) || !hasNoGbaData(info, (size_t)fileSize))
+	{
+		fclose(fsrc);
+		return false;
+	}
+
+	const size_t inputSize = info.dataOffset + info.packedSize;
+	std::vector<u8> input(inputSize);
+	if (fseek(fsrc, 0, SEEK_SET) != 0 || fread(&input[0], 1, inputSize, fsrc) != inputSize)
+	{
+		fclose(fsrc);
+		return false;
+	}
+	fclose(fsrc);
+
+	if (force_size > MC_SIZE_512MBITS) return false;
+	const u32 requestedSize = force_size > info.unpackedSize ? force_size : info.unpackedSize;
+	const u32 outputCapacity = fillLeft(requestedSize);
+	if (outputCapacity < info.unpackedSize || outputCapacity > MC_SIZE_512MBITS) return false;
+
+	std::vector<u8> output(outputCapacity, 0xFF);
+	u32 size = 0;
+	if (!no_gba_unpackSAV(&input[0], input.size(), &output[0], output.size(), size)) return false;
+
+	if (force_size > 0) size = force_size;
+	size = fillLeft(trim(&output[0], size));
+	if (size > output.size()) return false;
+
+	raw_applyUserSettings(size, (force_size > 0));
+	if (size > output.size()) return false;
+	saveBuffer(&output[0], size, true, true);
+	return true;
 }
 
 bool BackupDevice::no_gba_unpack(u8 *&buf, u32 &size)
 {
 	if (!buf) return false;
-	u32 out_size = get_save_nogba_size(buf);
-	if (out_size == 0xFFFFFFFF) return false;
-	u8 *out_buf = new u8 [out_size];
-	if (out_buf)
+	const u32 unpackedSize = get_save_nogba_size(buf, size);
+	if (unpackedSize == 0xFFFFFFFF) return false;
+
+	const u32 outputCapacity = fillLeft(unpackedSize);
+	if (outputCapacity < unpackedSize || outputCapacity > MC_SIZE_512MBITS) return false;
+
+	u8 *out_buf = new u8 [outputCapacity];
+	memset(out_buf, 0xFF, outputCapacity);
+
+	u32 outSize = 0;
+	if (no_gba_unpackSAV(buf, size, out_buf, outputCapacity, outSize))
 	{
-		if (no_gba_unpackSAV(buf, size, out_buf, out_size) == 0)
+		outSize = fillLeft(trim(out_buf, outSize));
+		if (outSize <= outputCapacity)
 		{
-			out_size = trim(out_buf, out_size);
-			out_size = fillLeft(out_size);
 			delete [] buf;
 			buf = out_buf;
-			size = out_size;
+			size = outSize;
 			return true;
 		}
 	}
@@ -1360,25 +1412,25 @@ bool BackupDevice::no_gba_unpack(u8 *&buf, u32 &size)
 
 bool BackupDevice::export_no_gba(const char* fname)
 {
-	std::vector<u8> data(fsize);
-	u32 pos = fpMC->ftell();
-	fpMC->fseek(0, SEEK_SET);
-	fpMC->fread((char *)&data[0], fsize);
-	fpMC->fseek(pos, SEEK_SET);
+	std::vector<u8> data(this->_fsize);
+	u32 pos = this->_fpMC->ftell();
+	this->_fpMC->fseek(0, SEEK_SET);
+	this->_fpMC->fread((char *)&data[0], this->_fsize);
+	this->_fpMC->fseek(pos, SEEK_SET);
 
-	FILE* outf = fopen(fname,"wb");
-	if(!outf) return false;
-	u32 size = data.size();
-	u32 padSize = pad_up_size(size);
-	if(data.size()>0)
-		fwrite(&data[0],1,size,outf);
-	for(u32 i=size;i<padSize;i++)
-		fputc(0xFF,outf);
+	FILE *outf = fopen(fname, "wb");
+	if (!outf) return false;
+	size_t size = data.size();
+	size_t padSize = pad_up_size((u32)size);
+	if (data.size() > 0)
+		fwrite(&data[0], 1, size, outf);
+	for (size_t i = size; i < padSize; i++)
+		fputc(0xFF, outf);
 
-	if (padSize < 512 * 1024)
+	if (padSize < (512 * 1024))
 	{
-		for(u32 i=padSize; i<512 * 1024; i++)
-			fputc(0xFF,outf);
+		for (size_t i = padSize; i < (512 * 1024); i++)
+			fputc(0xFF, outf);
 	}
 	fclose(outf);
 
@@ -1389,20 +1441,20 @@ bool BackupDevice::export_no_gba(const char* fname)
 //======================================================================= no$GBA
 bool BackupDevice::export_raw(const char* filename)
 {
-	std::vector<u8> data(fsize);
-	u32 pos = fpMC->ftell();
-	fpMC->fseek(0, SEEK_SET);
-	fpMC->fread((char *)&data[0], fsize);
-	fpMC->fseek(pos, SEEK_SET);
+	std::vector<u8> data(this->_fsize);
+	u32 pos = this->_fpMC->ftell();
+	this->_fpMC->fseek(0, SEEK_SET);
+	this->_fpMC->fread((char *)&data[0], this->_fsize);
+	this->_fpMC->fseek(pos, SEEK_SET);
 
-	FILE* outf = fopen(filename,"wb");
-	if(!outf) return false;
-	u32 size = data.size();
-	u32 padSize = pad_up_size(size);
-	if(data.size()>0)
-		fwrite(&data[0],1,size,outf);
-	for(u32 i=size;i<padSize;i++)
-		fputc(uninitializedValue,outf);
+	FILE *outf = fopen(filename, "wb");
+	if (!outf) return false;
+	size_t size = data.size();
+	size_t padSize = pad_up_size((u32)size);
+	if (data.size() > 0)
+		fwrite(&data[0], 1, size, outf);
+	for (size_t i = size; i < padSize; i++)
+		fputc(uninitializedValue, outf);
 	fclose(outf);
 
 	return true;
@@ -1430,7 +1482,7 @@ void BackupDevice::raw_applyUserSettings(u32& size, bool manual)
 	//respect the user's choice of backup memory type
 	if(CommonSettings.manualBackupType == MC_TYPE_AUTODETECT && !manual)
 	{
-		addr_size = addr_size_for_old_save_size(size);
+		this->_addr_size = addr_size_for_old_save_size(size);
 		ensure(size);
 	}
 	else
@@ -1443,10 +1495,10 @@ void BackupDevice::raw_applyUserSettings(u32& size, bool manual)
 		}
 		int savetype = save_types[type].media_type;
 		int savesize = save_types[type].size;
-		addr_size = addr_size_for_old_save_type(savetype);
-		if((u32)savesize<size) size = savesize;
+		this->_addr_size = addr_size_for_old_save_type(savetype);
+		if ((u32)savesize < size) size = savesize;
 	}
-	state = RUNNING;
+	this->_state = RUNNING;
 }
 
 u32 BackupDevice::get_save_raw_size(const char* fname)
@@ -1554,8 +1606,8 @@ bool BackupDevice::import_duc(const char* filename, u32 force_size)
 		fseek(file, 0xA4, SEEK_SET);
 
 		//validate size
-		int specifiedSize = (id3[0]<<8)+(id3[1]<<16);
-		if(specifiedSize != size)
+		const u32 specifiedSize = ((u32)id3[0] << 8) + ((u32)id3[1] << 16);
+		if (specifiedSize != size)
 			goto INVALID_DUC;
 	}
 
@@ -1608,9 +1660,9 @@ bool BackupDevice::import_dsv(const char *filename)
 		return result;
 	}
 	
-	if ( (this->addr_size != 0) && (this->addr_size != 0xFFFFFFFF) && (this->addr_size != importFileFooter.info.addr_size))
+	if ( (this->_addr_size != 0) && (this->_addr_size != 0xFFFFFFFF) && (this->_addr_size != importFileFooter.info.addr_size))
 	{
-		printf("BackupDevice: WARNING! Importing an address bus size that differs from what this game is currently using. (Importing \'%u\'; Expected \'%u\'.\n", (unsigned int)importFileFooter.info.addr_size, (unsigned int)addr_size);
+		printf("BackupDevice: WARNING! Importing an address bus size that differs from what this game is currently using. (Importing \'%u\'; Expected \'%u\'.\n", (unsigned int)importFileFooter.info.addr_size, (unsigned int)this->_addr_size);
 	}
 	
 	if ( (this->_info.padSize > 0) && (this->_info.padSize != importFileFooter.info.padSize) )
@@ -1635,22 +1687,22 @@ bool BackupDevice::import_dsv(const char *filename)
 	// Write out the entirety of the file data to the EMUFILE.
 	// Note: If EMUFILE is an EMUFILE_FILE, know that we are doing a straight overwrite here.
 	// TODO: For better safety, we should create a new file and then swap.
-	this->fpMC->fseek(0, SEEK_SET);
+	this->_fpMC->fseek(0, SEEK_SET);
 	if (importFileFooter.info.padSize > 0)
 	{
-		this->fpMC->fwrite(backupData, importFileFooter.info.padSize);
+		this->_fpMC->fwrite(backupData, importFileFooter.info.padSize);
 	}
 	
-	this->addr_size = importFileFooter.info.addr_size;
-	this->fsize = importFileFooter.info.padSize;
+	this->_addr_size = importFileFooter.info.addr_size;
+	this->_fsize = importFileFooter.info.padSize;
 	
-	this->ensure(importFileFooter.info.padSize, this->fpMC);
+	this->ensure(importFileFooter.info.padSize, this->_fpMC);
 	free(backupData);
 	
 	// Truncate the file if necessary.
 	// * Also see TODO note above, since that applies to this step as well.
-	const size_t newFileSize = this->_info.padSize + BackupDevice::GetDSVFooterSize();
-	this->fpMC->truncate(newFileSize);
+	const size_t newFileSize = (size_t)this->_info.padSize + BackupDevice::GetDSVFooterSize();
+	this->_fpMC->truncate((s32)newFileSize);
 	
 	result = true;
 	
@@ -1659,8 +1711,8 @@ bool BackupDevice::import_dsv(const char *filename)
 
 bool BackupDevice::load_movie(EMUFILE *is)
 {
-	delete fpMC;
-	fpMC = is;
+	delete this->_fpMC;
+	this->_fpMC = is;
 	
 	int ok = readFooter();
 	// TODO - in case we ever change the format again (and we should probably entirely rewrite this if we do) we'd need to detect the old versions
@@ -1669,31 +1721,31 @@ bool BackupDevice::load_movie(EMUFILE *is)
 	is->fseek(0, SEEK_SET);
 
 	EMUFILE_MEMORY* scratchbuf = new EMUFILE_MEMORY(this->_info.padSize);
-	is->fread(scratchbuf->buf(),_info.padSize);
-	fpMC = scratchbuf;
+	is->fread(scratchbuf->buf(), this->_info.padSize);
+	this->_fpMC = scratchbuf;
 
 	//this is what load_movie has always done.
 	//seems sloppy, the original intention was for this to basically be a savestate, so that all fields are saved, but someone wrecked that
-	state = RUNNING;
-	addr_size = _info.addr_size;
+	this->_state = RUNNING;
+	this->_addr_size = this->_info.addr_size;
 
 	return true;
 }
 
 void BackupDevice::load_movie_blank()
 {
-	delete fpMC;
-	fpMC = new EMUFILE_MEMORY();
+	delete this->_fpMC;
+	this->_fpMC = new EMUFILE_MEMORY();
 
-	state = DETECTING;
-	fsize = 0;
-	addr_size = 0;
+	this->_state = DETECTING;
+	this->_fsize = 0;
+	this->_addr_size = 0;
 }
 
 void BackupDevice::forceManualBackupType()
 {
-	addr_size = addr_size_for_old_save_size(save_types[CommonSettings.manualBackupType].size);
-	state = RUNNING;
+	this->_addr_size = addr_size_for_old_save_size(save_types[CommonSettings.manualBackupType].size);
+	this->_state = RUNNING;
 }
 
 BackupDeviceFileInfo BackupDevice::GetFileInfo()

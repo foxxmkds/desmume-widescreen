@@ -15,10 +15,17 @@ dep_sdl = dependency('sdl2')
 dep_pcap = dependency('pcap')
 dep_zlib = dependency('zlib')
 dep_threads = dependency('threads')
-dep_gl = dependency('gl', required: false)
 dep_openal = dependency('openal', required: get_option('openal'))
 dep_alsa = dependency('alsa', required: false)
 dep_soundtouch = dependency('soundtouch', required: false)
+
+if host_machine.system() == 'darwin'
+  dep_gl = dependency('appleframeworks', modules: 'OpenGL', required: false)
+  dep_gles = dependency('appleframeworks', modules: 'OpenGLES', required: false)
+else
+  dep_gl = dependency('gl', required: false)
+  dep_gles = dependency('glesv2', required: false)
+endif
 
 if get_option('wifi')
   add_global_arguments('-DEXPERIMENTAL_WIFI_COMM', language: ['c', 'cpp'])
@@ -44,6 +51,11 @@ elif target_machine.cpu() == 'i686'
   have_jit = true
 else
   have_jit = false
+endif
+
+# Clang refuses to compile with this warning
+if meson.get_compiler('cpp').get_id() == 'clang'
+  add_global_arguments('-Wno-c++11-narrowing', language: ['c', 'cpp'])
 endif
 
 includes = include_directories(
@@ -110,7 +122,7 @@ libdesmume_src += [
   '../../utils/tinyxml/tinyxmlerror.cpp',
   '../../utils/tinyxml/tinyxmlparser.cpp',
   '../../utils/colorspacehandler/colorspacehandler.cpp',
-  '../../addons/slot2_auto.cpp', '../../addons/slot2_mpcf.cpp', '../../addons/slot2_paddle.cpp', '../../addons/slot2_gbagame.cpp', '../../addons/slot2_none.cpp', '../../addons/slot2_rumblepak.cpp', '../../addons/slot2_guitarGrip.cpp', '../../addons/slot2_expMemory.cpp', '../../addons/slot2_piano.cpp', '../../addons/slot2_passme.cpp', '../../addons/slot1_none.cpp', '../../addons/slot1_r4.cpp', '../../addons/slot1_retail_nand.cpp', '../../addons/slot1_retail_auto.cpp', '../../addons/slot1_retail_mcrom.cpp', '../../addons/slot1_retail_mcrom_debug.cpp', '../../addons/slot1comp_mc.cpp', '../../addons/slot1comp_rom.cpp', '../../addons/slot1comp_protocol.cpp',
+  '../../addons/slot2_auto.cpp', '../../addons/slot2_mpcf.cpp', '../../addons/slot2_paddle.cpp', '../../addons/slot2_gbagame.cpp', '../../addons/slot2_none.cpp', '../../addons/slot2_rumblepak.cpp', '../../addons/slot2_guitarGrip.cpp', '../../addons/slot2_hcv1000.cpp', '../../addons/slot2_expMemory.cpp', '../../addons/slot2_piano.cpp', '../../addons/slot2_passme.cpp', '../../addons/slot1_none.cpp', '../../addons/slot1_r4.cpp', '../../addons/slot1_retail_nand.cpp', '../../addons/slot1_retail_auto.cpp', '../../addons/slot1_retail_mcrom.cpp', '../../addons/slot1_retail_mcrom_debug.cpp', '../../addons/slot1comp_mc.cpp', '../../addons/slot1comp_rom.cpp', '../../addons/slot1comp_protocol.cpp',
   '../../cheatSystem.cpp',
   '../../texcache.cpp', '../../rasterize.cpp',
   '../../metaspu/metaspu.cpp',
@@ -174,12 +186,29 @@ if have_jit
   ]
 endif
 
-if dep_gl.found()
-  dependencies += dep_gl
-  libdesmume_src += [
-    '../../OGLRender.cpp',
-    '../../OGLRender_3_2.cpp',
-  ]
+if get_option('opengles')
+  if dep_gles.found()
+    add_global_arguments('-DENABLE_OPENGL_ES', language: ['c', 'cpp'])
+    dependencies += dep_gles
+    libdesmume_src += [
+      '../../OGLRender.cpp',
+      '../../OGLRender_3_2.cpp',
+      '../../OGLRender_ES3.cpp',
+    ]
+  else
+    message('Cannot build with OpenGL ES -- library not found.')
+  endif
+elif get_option('opengl')
+  if dep_gl.found()
+    add_global_arguments('-DENABLE_OPENGL_STANDARD', language: ['c', 'cpp'])
+    dependencies += dep_gl
+    libdesmume_src += [
+      '../../OGLRender.cpp',
+      '../../OGLRender_3_2.cpp',
+    ]
+  else
+    message('Cannot build with OpenGL -- library not found.')
+  endif
 endif
 
 # The macOS OpenAL framework may be detected even when the option is off.

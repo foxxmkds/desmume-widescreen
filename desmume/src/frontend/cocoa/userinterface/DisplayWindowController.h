@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2013-2017 DeSmuME team
+	Copyright (C) 2013-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -19,7 +19,7 @@
 #import <OpenGL/OpenGL.h>
 #include <map>
 
-#import "DisplayViewCALayer.h"
+#import "CocoaDisplayView.h"
 
 #include "../ClientDisplayView.h"
 #undef BOOL
@@ -27,28 +27,12 @@
 #define DISPLAY_VIDEO_SOURCE_MAIN_TAG_BASE		1000
 #define DISPLAY_VIDEO_SOURCE_TOUCH_TAG_BASE		2000
 
-@class CocoaDSController;
-@class CocoaDSDisplayVideo;
 @class EmuControllerDelegate;
 @class InputManager;
-class OGLVideoOutput;
 
 // Subclass NSWindow for full screen windows so that we can override some methods.
 @interface DisplayFullScreenWindow : NSWindow
 { }
-@end
-
-@interface DisplayView : NSView<CocoaDisplayViewProtocol>
-{
-	InputManager *inputManager;
-	CocoaDSDisplayVideo *cdsVideoOutput;
-	CALayer<DisplayViewCALayer> *localLayer;
-	NSOpenGLContext *localOGLContext;
-}
-
-- (BOOL) handleKeyPress:(NSEvent *)theEvent keyPressed:(BOOL)keyPressed;
-- (BOOL) handleMouseButton:(NSEvent *)theEvent buttonPressed:(BOOL)buttonPressed;
-
 @end
 
 #if MAC_OS_X_VERSION_MAX_ALLOWED > MAC_OS_X_VERSION_10_5
@@ -72,15 +56,14 @@ class OGLVideoOutput;
 	NSScreen *assignedScreen;
 	NSWindow *masterWindow;
 	
-	NSSize _minDisplayViewSize;
 	BOOL _isMinSizeNormal;
 	NSUInteger _statusBarHeight;
 	BOOL _isUpdatingDisplayScaleValueOnly;
-	BOOL _canUseMavericksFullScreen;
+	BOOL _canUseModernFullScreen;
 	BOOL _masterStatusBarState;
 	NSRect _masterWindowFrame;
 	double _masterWindowScale;
-	double _localViewScale;
+	double _localScreenScale;
 	double _localRotation;
 }
 
@@ -108,13 +91,22 @@ class OGLVideoOutput;
 @property (assign) BOOL isMinSizeNormal;
 @property (assign) BOOL isShowingStatusBar;
 
-- (id)initWithWindowNibName:(NSString *)windowNibName emuControlDelegate:(EmuControllerDelegate *)theEmuController;
+- (id)initWithWindowNibName:(NSString *)windowNibName
+		 emuControlDelegate:(EmuControllerDelegate *)theEmuController
+			 viewProperties:(const ClientDisplayPresenterProperties &)cdpp
+			isMinSizeNormal:(BOOL)isMinSizeNormal
+		 isShowingStatusBar:(BOOL)isShowingStatusBar;
 
 - (ClientDisplayPresenterProperties &) localViewProperties;
 - (void) setVideoPropertiesWithoutUpdateUsingPreferGPU:(BOOL)preferGPU
 									 sourceDeposterize:(BOOL)useDeposterize
 										  outputFilter:(NSInteger)outputFilterID
 										   pixelScaler:(NSInteger)pixelScalerID;
+
+- (void) setDisplayWindowByViewProperties:(const ClientDisplayPresenterProperties &)cdpp
+						  isMinSizeNormal:(BOOL)isMinSizeNormal
+					   isShowingStatusBar:(BOOL)isShowingStatusBar;
+
 - (void) setDisplayMode:(ClientDisplayMode)mode
 			  viewScale:(double)viewScale
 			   rotation:(double)rotation
@@ -130,9 +122,9 @@ class OGLVideoOutput;
 - (double) masterWindowScale;
 - (NSRect) updateViewProperties;
 - (void) resizeWithTransform;
-- (double) maxViewScaleInHostScreen:(double)contentBoundsWidth height:(double)contentBoundsHeight;
-- (void) enterFullScreen;
-- (void) exitFullScreen;
+- (double) maxViewScaleInHostScreen:(double)unscaledRotatedWidth height:(double)unscaledRotatedHeight;
+- (void) enterLegacyFullScreen;
+- (void) exitLegacyFullScreen;
 - (void) updateDisplayID;
 
 - (IBAction) copy:(id)sender;
@@ -143,7 +135,20 @@ class OGLVideoOutput;
 - (IBAction) toggleExecutePause:(id)sender;
 - (IBAction) frameAdvance:(id)sender;
 - (IBAction) reset:(id)sender;
+
 - (IBAction) changeCoreSpeed:(id)sender;
+- (IBAction) toggleCoreSpeed2x:(id)sender;
+- (IBAction) toggleCoreSpeed3x:(id)sender;
+- (IBAction) toggleCoreSpeed4x:(id)sender;
+- (IBAction) toggleCoreSpeed5x:(id)sender;
+- (IBAction) toggleCoreSpeed6x:(id)sender;
+- (IBAction) toggleCoreSpeed7x:(id)sender;
+- (IBAction) toggleCoreSpeed8x:(id)sender;
+- (IBAction) toggleCoreSpeed9x:(id)sender;
+- (IBAction) toggleCoreSpeed10x:(id)sender;
+- (IBAction) toggleCoreSpeed24681x:(id)sender;
+- (IBAction) toggleSpeedLimiter:(id)sender;
+
 - (IBAction) openRom:(id)sender;
 
 // View Menu

@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2011-2015 DeSmuME team
+	Copyright (C) 2011-2025 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -16,37 +16,31 @@
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Cocoa/Cocoa.h>
+#include <string>
+#include <vector>
+#include "../../cheatSystem.h"
 #undef BOOL
 
-class CHEATS;
-class CHEATS_LIST;
-class CHEATSEARCH;
+#import <Cocoa/Cocoa.h>
 
 
-/********************************************************************************************
-	CocoaDSCheatItem - OBJECTIVE-C CLASS
+class ClientCheatItem;
+class ClientCheatManager;
 
-	This is an Objective-C wrapper class for DeSmuME's cheat item struct.
- 
-	The cheat item data is not freed upon release of this object. This is by design.
-
-	Thread Safety:
-		Assume that all methods are not thread-safe. This was done for performance
-		reasons. The caller of this class' methods is expected to handle thread safety.
- ********************************************************************************************/
 @interface CocoaDSCheatItem : NSObject
 {
-	CHEATS_LIST *data;
-	CHEATS_LIST *internalData;
+	ClientCheatItem *_internalData;
+	BOOL _didAllocateInternalData;
+	BOOL _disableWorkingCopyUpdate;
 	BOOL willAdd;
-	pthread_mutex_t mutexData;
 	
 	CocoaDSCheatItem *workingCopy;
 	CocoaDSCheatItem *parent;
+	
+	BOOL _isMemAddressAlreadyUpdating;
 }
 
-@property (assign) CHEATS_LIST *data;
+@property (readonly, nonatomic, getter=clientData) ClientCheatItem *_internalData;
 @property (assign) BOOL willAdd;
 @property (assign, nonatomic) BOOL enabled;
 @property (assign, nonatomic) NSInteger cheatType;
@@ -64,17 +58,17 @@ class CHEATSEARCH;
 @property (readonly) CocoaDSCheatItem *workingCopy;
 @property (assign) CocoaDSCheatItem *parent;
 
-- (id) initWithCheatData:(CHEATS_LIST *)cheatData;
-- (BOOL) retainData;
+- (id) initWithCocoaCheatItem:(CocoaDSCheatItem *)cdsCheatItem;
+- (id) initWithCheatItem:(ClientCheatItem *)cheatItem;
+- (id) initWithCheatData:(const CHEATS_LIST *)cheatData;
 - (char *) descriptionCString;
 - (void) update;
 - (CocoaDSCheatItem *) createWorkingCopy;
 - (void) destroyWorkingCopy;
-- (void) mergeFromWorkingCopy;
 - (void) mergeToParent;
-- (void) setDataWithDictionary:(NSDictionary *)dataDict;
-- (NSDictionary *) dataDictionary;
 
++ (void) setIconDirectory:(NSImage *)iconImage;
++ (NSImage *) iconDirectory;
 + (void) setIconInternalCheat:(NSImage *)iconImage;
 + (NSImage *) iconInternalCheat;
 + (void) setIconActionReplay:(NSImage *)iconImage;
@@ -84,92 +78,116 @@ class CHEATSEARCH;
 
 @end
 
-/********************************************************************************************
-	CocoaDSCheatManager - OBJECTIVE-C CLASS
+@interface CocoaDSCheatDBEntry : NSObject
+{
+	CheatDBEntry *_dbEntry;
+	
+	CocoaDSCheatDBEntry *parent;
+	NSMutableArray *child;
+	NSInteger willAdd;
+	NSString *codeString;
+	
+	BOOL needSetMixedState;
+}
 
-	This is an Objective-C wrapper class for DeSmuME's cheat list class.
+@property (readonly, nonatomic) NSString *name;
+@property (readonly, nonatomic) NSString *comment;
+@property (readonly, nonatomic) NSImage *icon;
+@property (readonly, nonatomic) NSInteger entryCount;
+@property (readonly, nonatomic) NSString *codeString;
+@property (readonly, nonatomic) BOOL isDirectory;
+@property (readonly, nonatomic) BOOL isCheatItem;
+@property (assign) NSInteger willAdd;
+@property (assign) BOOL needSetMixedState;
+@property (assign) CocoaDSCheatDBEntry *parent;
+@property (readonly, nonatomic) NSMutableArray *child;
 
-	Thread Safety:
-		All methods are thread-safe.
- ********************************************************************************************/
+- (id) initWithDBEntry:(const CheatDBEntry *)dbEntry;
+- (ClientCheatItem *) newClientItem;
+
+@end
+
+@interface CocoaDSCheatDBGame : NSObject
+{
+	CheatDBGame *_dbGame;
+	CocoaDSCheatDBEntry *entryRoot;
+	NSUInteger index;
+}
+
+@property (assign) NSUInteger index;
+@property (readonly, nonatomic) NSString *title;
+@property (readonly, nonatomic) NSString *serial;
+@property (readonly, nonatomic) NSUInteger crc;
+@property (readonly, nonatomic) NSString *crcString;
+@property (readonly, nonatomic) NSInteger dataSize;
+@property (readonly, nonatomic) NSString *dataSizeString;
+@property (readonly, nonatomic) BOOL isDataLoaded;
+@property (readonly, nonatomic) NSInteger cheatItemCount;
+@property (readonly, nonatomic) CocoaDSCheatDBEntry *entryRoot;
+
+- (id) initWithGameEntry:(const CheatDBGame *)gameEntry;
+- (CocoaDSCheatDBEntry *) loadEntryDataFromFilePtr:(FILE *)fp isEncrypted:(BOOL)isEncrypted;
+
+@end
+
+@interface CocoaDSCheatDatabase : NSObject
+{
+	CheatDBFile *_dbFile;
+	CheatDBGameList *_dbGameList;
+	NSMutableArray *gameList;
+	
+	NSURL *lastFileURL;
+}
+
+@property (readonly) NSURL *lastFileURL;
+@property (readonly, nonatomic) NSString *description;
+@property (readonly, nonatomic) NSString *formatString;
+@property (readonly, nonatomic) BOOL isEncrypted;
+@property (readonly) NSMutableArray *gameList;
+
+- (id) initWithFileURL:(NSURL *)fileURL error:(CheatSystemError *)errorCode;
+- (CocoaDSCheatDBGame *) getGameEntryUsingCode:(const char *)gameCode crc:(NSUInteger)crc;
+- (CocoaDSCheatDBEntry *) loadGameEntry:(CocoaDSCheatDBGame *)dbGame;
+
+@end
+
 @interface CocoaDSCheatManager : NSObject
 {
-	CHEATS *listData;
-	NSMutableArray *list;
+	ClientCheatManager *_internalCheatManager;
+	NSMutableArray *sessionList;
+	NSMutableArray *searchResultsList;
 	
 	pthread_rwlock_t *rwlockCoreExecute;
-	BOOL isUsingDummyRWlock;
-	
-	NSUInteger untitledCount;
-	NSString *dbTitle;
-	NSString *dbDate;
 }
 
-@property (readonly) CHEATS *listData;
-@property (readonly) NSMutableArray *list;
-@property (assign) pthread_rwlock_t *rwlockCoreExecute;
-@property (assign) NSUInteger untitledCount;
-@property (copy) NSString *dbTitle;
-@property (copy) NSString *dbDate;
+@property (readonly, nonatomic, getter=internalManager) ClientCheatManager *_internalCheatManager;
+@property (readonly) NSMutableArray *sessionList;
+@property (readonly, nonatomic) NSString *currentGameCode;
+@property (readonly, nonatomic) NSUInteger currentGameCRC;
+@property (readonly, nonatomic) NSUInteger itemTotalCount;
+@property (readonly, nonatomic) NSUInteger itemActiveCount;
+@property (readonly) NSMutableArray *searchResultsList;
+@property (readonly, nonatomic) BOOL searchDidStart;
+@property (readonly, nonatomic) NSUInteger searchCount;
+@property (assign, nonatomic) pthread_rwlock_t *rwlockCoreExecute;
 
 - (id) initWithFileURL:(NSURL *)fileURL;
-- (id) initWithListData:(CHEATS *)cheatList;
-- (id) initWithFileURL:(NSURL *)fileURL listData:(CHEATS *)cheatList;
 
-- (BOOL) add:(CocoaDSCheatItem *)cheatItem;
-- (void) remove:(CocoaDSCheatItem *)cheatItem;
-- (BOOL) update:(CocoaDSCheatItem *)cheatItem;
+- (CocoaDSCheatItem *) newItem;
+- (CocoaDSCheatItem *) addExistingItem:(ClientCheatItem *)cheatItem;
+- (CocoaDSCheatItem *) addExistingCocoaItem:(CocoaDSCheatItem *)cocoaCheatItem;
+- (void) remove:(CocoaDSCheatItem *)cocoaCheatItem;
+- (void) removeAtIndex:(NSUInteger)itemIndex;
+- (BOOL) update:(CocoaDSCheatItem *)cocoaCheatItem;
 - (BOOL) save;
-- (NSUInteger) activeCount;
-- (NSMutableArray *) cheatListFromDatabase:(NSURL *)fileURL errorCode:(NSInteger *)error;
-- (void) applyInternalCheat:(CocoaDSCheatItem *)cheatItem;
+- (void) directWriteInternalCheat:(CocoaDSCheatItem *)cocoaCheatItem;
+- (void) loadFromMaster;
+- (void) applyToMaster;
 
-+ (void) setMasterCheatList:(CocoaDSCheatManager *)cheatListManager;
-+ (void) applyInternalCheatWithItem:(CocoaDSCheatItem *)cheatItem;
-+ (void) applyInternalCheatWithAddress:(UInt32)address value:(UInt32)value bytes:(NSUInteger)bytes;
-+ (NSMutableArray *) cheatListWithListObject:(CHEATS *)cheatList;
-+ (NSMutableArray *) cheatListWithItemStructArray:(CHEATS_LIST *)cheatItemArray count:(NSUInteger)itemCount;
-+ (NSMutableDictionary *) cheatItemWithType:(NSInteger)cheatTypeID description:(NSString *)description;
-
-@end
-
-@interface CocoaDSCheatSearch : NSObject
-{
-	CHEATSEARCH *listData;
-	NSMutableArray *addressList;
-	
-	pthread_rwlock_t *rwlockCoreExecute;
-	BOOL isUsingDummyRWlock;
-	
-	NSUInteger searchCount;
-}
-
-@property (readonly) CHEATSEARCH *listData;
-@property (readonly) NSMutableArray *addressList;
-@property (assign) pthread_rwlock_t *rwlockCoreExecute;
-@property (readonly) NSUInteger searchCount;
+- (NSUInteger) databaseAddSelectedInEntry:(CocoaDSCheatDBEntry *)theEntry;
 
 - (NSUInteger) runExactValueSearch:(NSInteger)value byteSize:(UInt8)byteSize signType:(NSInteger)signType;
-- (void) runExactValueSearchOnThread:(id)object;
 - (NSUInteger) runComparativeSearch:(NSInteger)typeID byteSize:(UInt8)byteSize signType:(NSInteger)signType;
-- (void) runComparativeSearchOnThread:(id)object;
-- (void) reset;
-
-+ (NSMutableArray *) addressListWithListObject:(CHEATSEARCH *)addressList maxItems:(NSUInteger)maxItemCount;
-
-@end
-
-@interface CocoaDSCheatSearchParams : NSObject
-{
-	NSInteger comparativeSearchType;
-	NSInteger value;
-	UInt8 byteSize;
-	NSInteger signType;
-}
-
-@property (assign) NSInteger comparativeSearchType;
-@property (assign) NSInteger value;
-@property (assign) UInt8 byteSize;
-@property (assign) NSInteger signType;
+- (void) searchReset;
 
 @end

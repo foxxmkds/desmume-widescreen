@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
  
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -37,7 +37,6 @@
 #define SPEED_SCALAR_DOUBLE							2.0			// Speed scalar for double execution speed.
 #define SPEED_SCALAR_MIN							0.005		// Lower limit for the speed multiplier.
 
-#define DS_FRAMES_PER_SECOND						59.8261		// Number of DS frames per second.
 #define DS_SECONDS_PER_FRAME						(1.0 / DS_FRAMES_PER_SECOND) // The length of time in seconds that, ideally, a frame should be processed within.
 
 #define FRAME_SKIP_AGGRESSIVENESS					1.0			// Must be a value between 0.0 (inclusive) and positive infinity.
@@ -49,6 +48,8 @@
 #define EXECUTION_WAIT_BIAS_MAX						1.10
 
 class ClientAVCaptureObject;
+class ClientGraphicsControl;
+class ClientCheatManager;
 
 enum ExecutionBehavior
 {
@@ -86,6 +87,8 @@ struct ClientExecutionControlSettings
 	std::string cpuEmulationEngineName;
 	std::string slot1DeviceName;
 	
+	int romSaveTypeUser;
+	
 	bool enableAdvancedBusLevelTiming;
 	bool enableRigorous3DRenderingTiming;
 	bool enableGameSpecificHacks;
@@ -106,6 +109,7 @@ struct ClientExecutionControlSettings
 	double executionSpeed;
 	
 	bool enableFrameSkip;
+	uint8_t framesToSkipSetting;
 	uint64_t frameJumpRelativeTarget;
 	uint64_t frameJumpTarget;
 	
@@ -205,6 +209,8 @@ class ClientExecutionControl
 {
 protected:
 	ClientInputHandler *_inputHandler;
+	ClientGraphicsControl *_graphicsControl;
+	ClientCheatManager *_cheatManager;
 	
 	ClientExecutionControlSettings _settingsPending;
 	ClientExecutionControlSettings _settingsApplied;
@@ -216,6 +222,10 @@ protected:
 	bool _newSettingsPendingOnNDSExec;
 	
 	bool _needResetFramesToSkip;
+	bool _needPerformSlot1Eject;
+	bool _needChangeRomSaveTypeForce;
+	
+	bool _isSlot1Ejected;
 	
 	double _frameTime;
 	uint8_t _framesToSkip;
@@ -244,7 +254,7 @@ protected:
 	
 public:
 	ClientExecutionControl();
-	~ClientExecutionControl();
+	virtual ~ClientExecutionControl();
 	
 	ClientAVCaptureObject* GetClientAVCaptureObject();
 	ClientAVCaptureObject* GetClientAVCaptureObjectApplied();
@@ -252,6 +262,12 @@ public:
 	
 	ClientInputHandler* GetClientInputHandler();
 	void SetClientInputHandler(ClientInputHandler *inputHandler);
+	
+	ClientGraphicsControl* GetClientGraphicsControl();
+	void SetClientGraphicsControl(ClientGraphicsControl *graphicsControl);
+	
+	ClientCheatManager* GetClientCheatManager();
+	void SetClientCheatManager(ClientCheatManager *cheatManager);
 	
 	CPUEmulationEngineID GetCPUEmulationEngineID();
 	const char* GetCPUEmulationEngineName();
@@ -263,6 +279,13 @@ public:
 	NDS_SLOT1_TYPE GetSlot1DeviceType();
 	const char* GetSlot1DeviceName();
 	void SetSlot1DeviceByType(NDS_SLOT1_TYPE type);
+	
+	void PerformSlot1Eject();
+	bool IsSlot1Ejected();
+	
+	int GetROMSaveTypeUser();
+	void SetROMSaveTypeUserOnReset(int romSaveTypeUser);
+	void SetROMSaveTypeUserForce(int romSaveTypeUser);
 	
 	const char* GetARM9ImagePath();
 	void SetARM9ImagePath(const char *filePath);
@@ -337,6 +360,10 @@ public:
 	void SetFramesToSkip(uint8_t numFrames);
 	void ResetFramesToSkip();
 	
+	uint8_t GetFramesToSkipSetting();
+	uint8_t GetFramesToSkipSettingApplied();
+	void SetFramesToSkipSetting(uint8_t numFrames);
+	
 	uint64_t GetFrameJumpRelativeTarget();
 	void SetFrameJumpRelativeTarget(uint64_t newRelativeTarget);
 	
@@ -373,6 +400,8 @@ public:
 	
 	void FetchOutputPostNDSExec();
 	const NDSFrameInfo& GetNDSFrameInfo();
+	static void GenerateNDSFrameInfo(ClientInputHandler *inputHandler, NDSFrameInfo &outInfo);
+	static void UpdateNDSFrameInfoInput(ClientInputHandler *inputHandler, NDSFrameInfo &outInfo);
 	void SetFrameInfoExecutionSpeed(double executionSpeed);
 	uint64_t GetFrameIndex();
 	

@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2017-2018 DeSmuME team
+	Copyright (C) 2017-2026 DeSmuME team
  
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -22,21 +22,7 @@
 
 ClientDisplayPresenter::ClientDisplayPresenter()
 {
-	_fetchObject = NULL;
-	
-	ClientDisplayPresenterProperties defaultProperty;
-	defaultProperty.normalWidth		= GPU_FRAMEBUFFER_NATIVE_WIDTH;
-	defaultProperty.normalHeight	= GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2.0;
-	defaultProperty.clientWidth		= defaultProperty.normalWidth;
-	defaultProperty.clientHeight	= defaultProperty.normalHeight;
-	defaultProperty.rotation		= 0.0;
-	defaultProperty.viewScale		= 1.0;
-	defaultProperty.gapScale		= 0.0;
-	defaultProperty.gapDistance		= DS_DISPLAY_UNSCALED_GAP * defaultProperty.gapScale;
-	defaultProperty.mode			= ClientDisplayMode_Dual;
-	defaultProperty.layout			= ClientDisplayLayout_Vertical;
-	defaultProperty.order			= ClientDisplayOrder_MainFirst;
-	
+	ClientDisplayPresenterProperties defaultProperty = ClientDisplayPresenter::GetDefaultProperties();
 	__InstanceInit(defaultProperty);
 }
 
@@ -58,13 +44,27 @@ ClientDisplayPresenter::~ClientDisplayPresenter()
 		this->_ftLibrary = NULL;
 	}
 	
+	if (this->_hudFontFileCache != NULL)
+	{
+		free(this->_hudFontFileCache);
+		this->_hudFontFileCache = NULL;
+		this->_hudFontFileCacheSize = 0;
+	}
+	
 	pthread_mutex_destroy(&this->_mutexHUDString);
 }
 
 void ClientDisplayPresenter::__InstanceInit(const ClientDisplayPresenterProperties &props)
 {
-	_stagedProperty = props;
-	_renderProperty = _stagedProperty;
+	_fetchObject = NULL;
+	_lastFontFilePath = NULL;
+	_hudFontFileCache = NULL;
+	_hudFontFileCacheSize = 0;
+	
+	_propsPending = props;
+	_propsApplied = _propsPending;
+	
+	_hudObjectScale = ClientDisplayPresenter::CalculateHUDObjectScale(_propsApplied);
 	
 	_useDeposterize = false;
 	_pixelScaler = VideoFilterTypeID_None;
@@ -77,9 +77,7 @@ void ClientDisplayPresenter::__InstanceInit(const ClientDisplayPresenterProperti
 	_selectedSourceForDisplay[NDSDisplayID_Main]  = NDSDisplayID_Main;
 	_selectedSourceForDisplay[NDSDisplayID_Touch] = NDSDisplayID_Touch;
 	
-	_scaleFactor = 1.0;
-	
-	_hudObjectScale = 1.0;
+	_isHUDRenderMipmapped = false;
 	_isHUDVisible = false;
 	_showExecutionSpeed = false;
 	_showVideoFPS = true;
@@ -90,16 +88,20 @@ void ClientDisplayPresenter::__InstanceInit(const ClientDisplayPresenterProperti
 	_showRTC = false;
 	_showInputs = false;
 	
-	_hudColorExecutionSpeed = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorVideoFPS = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorRender3DFPS = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorFrameIndex = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorLagFrameCount = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorCPULoadAverage = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorRTC = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorInputAppliedAndPending = LE_TO_LOCAL_32(0xFFFFFFFF);
-	_hudColorInputAppliedOnly = LE_TO_LOCAL_32(0xFF3030FF);
-	_hudColorInputPendingOnly = LE_TO_LOCAL_32(0xFF00C000);
+	const Color4u8 colorWhite = {0xFF, 0xFF, 0xFF, 0xFF};
+	const Color4u8 colorRed   = {0xFF, 0x30, 0x30, 0xFF};
+	const Color4u8 colorGreen = {0x00, 0xC0, 0x00, 0xFF};
+	
+	_hudColorExecutionSpeed         = colorWhite;
+	_hudColorVideoFPS               = colorWhite;
+	_hudColorRender3DFPS            = colorWhite;
+	_hudColorFrameIndex             = colorWhite;
+	_hudColorLagFrameCount          = colorWhite;
+	_hudColorCPULoadAverage         = colorWhite;
+	_hudColorRTC                    = colorWhite;
+	_hudColorInputAppliedAndPending = colorWhite;
+	_hudColorInputAppliedOnly       = colorRed;
+	_hudColorInputPendingOnly       = colorGreen;
 	
 	_clientFrameInfo.videoFPS = 0;
 	_ndsFrameInfo.clear();
@@ -117,26 +119,24 @@ void ClientDisplayPresenter::__InstanceInit(const ClientDisplayPresenterProperti
 	}
 	
 	memset(_glyphInfo, 0, sizeof(_glyphInfo));
-	_glyphTileSize = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * _scaleFactor) + 0.0001;
-	_glyphSize = ((double)_glyphTileSize * 0.75) + 0.0001;
 	
 	// Set up the text box, which resides at glyph position 1.
 	GlyphInfo &boxInfo = _glyphInfo[1];
-	boxInfo.width = _glyphTileSize;
+	boxInfo.width = _propsApplied.hudGlyphTileSize;
 	boxInfo.texCoord[0] = 1.0f/16.0f;		boxInfo.texCoord[1] = 0.0f;
 	boxInfo.texCoord[2] = 2.0f/16.0f;		boxInfo.texCoord[3] = 0.0f;
 	boxInfo.texCoord[4] = 2.0f/16.0f;		boxInfo.texCoord[5] = 1.0f/16.0f;
 	boxInfo.texCoord[6] = 1.0f/16.0f;		boxInfo.texCoord[7] = 1.0f/16.0f;
 	
 	// Set up the CPU pixel scaler objects.
-	_vfMasterDstBufferSize = GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2 * sizeof(uint32_t);
-	_vfMasterDstBuffer = (uint32_t *)malloc_alignedPage(_vfMasterDstBufferSize);
+	_vfMasterDstBufferSize = GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2 * sizeof(Color4u8);
+	_vfMasterDstBuffer = (Color4u8 *)malloc_alignedPage(_vfMasterDstBufferSize);
 	memset(_vfMasterDstBuffer, 0, _vfMasterDstBufferSize);
 	
 	_vf[NDSDisplayID_Main]  = new VideoFilter(GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, VideoFilterTypeID_None, 0);
 	_vf[NDSDisplayID_Touch] = new VideoFilter(GPU_FRAMEBUFFER_NATIVE_WIDTH, GPU_FRAMEBUFFER_NATIVE_HEIGHT, VideoFilterTypeID_None, 0);
-	_vf[NDSDisplayID_Main]->SetDstBufferPtr(_vfMasterDstBuffer);
-	_vf[NDSDisplayID_Touch]->SetDstBufferPtr(_vfMasterDstBuffer + (_vf[NDSDisplayID_Main]->GetDstWidth() * _vf[NDSDisplayID_Main]->GetDstHeight()));
+	_vf[NDSDisplayID_Main]->SetDstBufferPtr((uint32_t *)_vfMasterDstBuffer);
+	_vf[NDSDisplayID_Touch]->SetDstBufferPtr((uint32_t *)_vfMasterDstBuffer + (_vf[NDSDisplayID_Main]->GetDstWidth() * _vf[NDSDisplayID_Main]->GetDstHeight()));
 	
 	pthread_mutex_init(&_mutexHUDString, NULL);
 }
@@ -237,25 +237,6 @@ void ClientDisplayPresenter::_SetHUDShowInfoItem(bool &infoItemFlag, const bool 
 	this->_UpdateHUDString();
 }
 
-double ClientDisplayPresenter::GetScaleFactor() const
-{
-	return this->_scaleFactor;
-}
-
-void ClientDisplayPresenter::SetScaleFactor(const double scaleFactor)
-{
-	const bool willChangeScaleFactor = (this->_scaleFactor != scaleFactor);
-	this->_scaleFactor = scaleFactor;
-	
-	if (willChangeScaleFactor)
-	{
-		this->_glyphTileSize = (double)HUD_TEXTBOX_BASEGLYPHSIZE * scaleFactor;
-		this->_glyphSize = (double)this->_glyphTileSize * 0.75;
-		
-		this->LoadHUDFont();
-	}
-}
-
 void ClientDisplayPresenter::_UpdateClientSize()
 {
 	pthread_mutex_lock(&this->_mutexHUDString);
@@ -265,51 +246,45 @@ void ClientDisplayPresenter::_UpdateClientSize()
 
 void ClientDisplayPresenter::_UpdateViewScale()
 {
-	double checkWidth = this->_renderProperty.normalWidth;
-	double checkHeight = this->_renderProperty.normalHeight;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, this->_renderProperty.rotation, checkWidth, checkHeight);
-	this->_renderProperty.viewScale = ClientDisplayPresenter::GetMaxScalarWithinBounds(checkWidth, checkHeight, this->_renderProperty.clientWidth, this->_renderProperty.clientHeight);
+	this->_hudObjectScale = ClientDisplayPresenter::CalculateHUDObjectScale(this->_propsApplied);
 	
-	const double logicalClientWidth = this->_renderProperty.clientWidth / this->_scaleFactor;
-	
-	this->_hudObjectScale = logicalClientWidth / this->_renderProperty.normalWidth;
-	if (this->_hudObjectScale > 1.74939175)
-	{
-		// If the view scale is <= 1.74939175, we scale the HUD objects linearly. Otherwise, we scale
-		// the HUD objects logarithmically, up to a maximum scale of 3.0.
-		this->_hudObjectScale = (-12000.0 * pow(this->_hudObjectScale+4.5075, -5.0)) + 3.0;
-	}
-	
-	this->_hudObjectScale *= this->_scaleFactor;
+	pthread_mutex_lock(&this->_mutexHUDString);
+	this->_hudNeedsUpdate = true;
+	pthread_mutex_unlock(&this->_mutexHUDString);
 }
 
 // NDS screen layout
 const ClientDisplayPresenterProperties& ClientDisplayPresenter::GetPresenterProperties() const
 {
-	return this->_renderProperty;
+	return this->_propsApplied;
 }
 
 void ClientDisplayPresenter::CommitPresenterProperties(const ClientDisplayPresenterProperties &props)
 {
-	this->_stagedProperty = props;
+	this->_propsPending = props;
 }
 
 void ClientDisplayPresenter::SetupPresenterProperties()
 {
 	// Validate the staged properties.
-	this->_stagedProperty.gapDistance = (double)DS_DISPLAY_UNSCALED_GAP * this->_stagedProperty.gapScale;
-	ClientDisplayPresenter::CalculateNormalSize(this->_stagedProperty.mode, this->_stagedProperty.layout, this->_stagedProperty.gapScale, this->_stagedProperty.normalWidth, this->_stagedProperty.normalHeight);
+	ClientDisplayPresenter::CalculateViewPropertiesWithActualViewportSizeZoomed(this->_propsPending, this->_propsPending.viewportActualWidth, this->_propsPending.viewportActualHeight, this->_propsPending.clientScale);
 	
-	const bool didNormalSizeChange = (this->_renderProperty.mode != this->_stagedProperty.mode) ||
-	                                 (this->_renderProperty.layout != this->_stagedProperty.layout) ||
-	                                 (this->_renderProperty.gapScale != this->_stagedProperty.gapScale);
+	const bool didNormalSizeChange = (this->_propsApplied.mode != this->_propsPending.mode) ||
+	                                 (this->_propsApplied.layout != this->_propsPending.layout) ||
+	                                 (this->_propsApplied.gapScale != this->_propsPending.gapScale);
 	
-	const bool didOrderChange = (this->_renderProperty.order != this->_stagedProperty.order);
-	const bool didRotationChange = (this->_renderProperty.rotation != this->_stagedProperty.rotation);
-	const bool didClientSizeChange = (this->_renderProperty.clientWidth != this->_stagedProperty.clientWidth) || (this->_renderProperty.clientHeight != this->_stagedProperty.clientHeight);
+	const bool didOrderChange = (this->_propsApplied.order != this->_propsPending.order);
+	const bool didRotationChange = (this->_propsApplied.rotation != this->_propsPending.rotation);
+	const bool didClientScaleFactorChange = (this->_propsApplied.clientScale != this->_propsPending.clientScale);
+	const bool didClientSizeChange = (this->_propsApplied.viewportActualWidth != this->_propsPending.viewportActualWidth) || (this->_propsApplied.viewportActualHeight != this->_propsPending.viewportActualHeight);
 	
 	// Copy the staged properties to the current rendering properties.
-	this->_renderProperty = this->_stagedProperty;
+	this->_propsApplied = this->_propsPending;
+	
+	if (didClientScaleFactorChange)
+	{
+		this->LoadHUDFont(this->_propsApplied.hudGlyphSize, this->_propsApplied.hudGlyphTileSize);
+	}
 	
 	// Update internal states based on the new render properties
 	this->_UpdateViewScale();
@@ -336,7 +311,7 @@ void ClientDisplayPresenter::SetupPresenterProperties()
 		this->_UpdateRotation();
 	}
 	
-	if (didClientSizeChange)
+	if (didClientSizeChange || didClientScaleFactorChange)
 	{
 		this->_UpdateClientSize();
 	}
@@ -346,37 +321,37 @@ void ClientDisplayPresenter::SetupPresenterProperties()
 
 double ClientDisplayPresenter::GetRotation() const
 {
-	return this->_renderProperty.rotation;
+	return this->_propsApplied.rotation;
 }
 
 double ClientDisplayPresenter::GetViewScale() const
 {
-	return this->_renderProperty.viewScale;
+	return this->_propsApplied.screenScale;
 }
 
 ClientDisplayMode ClientDisplayPresenter::GetMode() const
 {
-	return this->_renderProperty.mode;
+	return this->_propsApplied.mode;
 }
 
 ClientDisplayLayout ClientDisplayPresenter::GetLayout() const
 {
-	return this->_renderProperty.layout;
+	return this->_propsApplied.layout;
 }
 
 ClientDisplayOrder ClientDisplayPresenter::GetOrder() const
 {
-	return this->_renderProperty.order;
+	return this->_propsApplied.order;
 }
 
 double ClientDisplayPresenter::GetGapScale() const
 {
-	return this->_renderProperty.gapScale;
+	return this->_propsApplied.gapScale;
 }
 
 double ClientDisplayPresenter::GetGapDistance() const
 {
-	return this->_renderProperty.gapDistance;
+	return this->_propsApplied.screenGapDistance;
 }
 
 ClientDisplaySource ClientDisplayPresenter::GetDisplayVideoSource(const NDSDisplayID displayID) const
@@ -436,7 +411,7 @@ void ClientDisplayPresenter::SetPixelScaler(const VideoFilterTypeID filterID)
 	const size_t newDstBufferWidth  = (this->_vf[NDSDisplayID_Main]->GetSrcWidth()  + this->_vf[NDSDisplayID_Touch]->GetSrcWidth())  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	const size_t newDstBufferHeight = (this->_vf[NDSDisplayID_Main]->GetSrcHeight() + this->_vf[NDSDisplayID_Touch]->GetSrcHeight()) * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	
-	uint32_t *oldMasterBuffer = NULL;
+	Color4u8 *oldMasterBuffer = NULL;
 	
 	if ( (oldDstBufferWidth != newDstBufferWidth) || (oldDstBufferHeight != newDstBufferHeight) )
 	{
@@ -468,7 +443,7 @@ void ClientDisplayPresenter::SetHUDFontPath(const char *filePath)
 	this->_lastFontFilePath = filePath;
 }
 
-void ClientDisplayPresenter::LoadHUDFont()
+void ClientDisplayPresenter::LoadHUDFont(const size_t glyphSize, const size_t glyphTileSize)
 {
 	if (this->_lastFontFilePath == NULL)
 	{
@@ -478,7 +453,36 @@ void ClientDisplayPresenter::LoadHUDFont()
 	FT_Face fontFace;
 	FT_Error error = FT_Err_Ok;
 	
-	error = FT_New_Face(this->_ftLibrary, this->_lastFontFilePath, 0, &fontFace);
+	// Cache the entire font file in memory just in case the client needs to repeatedly
+	// reload the font. Font files are small (usually less than 1MB), so we shouldn't be
+	// wasting too much memory by doing this.
+	if (this->_hudFontFileCache == NULL)
+	{
+		FILE *fp = fopen(this->_lastFontFilePath, "rb");
+		if (fp == NULL)
+		{
+			return;
+		}
+		
+		// Do some basic validation of the font file.
+		fseek(fp, 0, SEEK_END);
+		const size_t fileSize = ftell(fp);
+		
+		this->_hudFontFileCache = (uint8_t *)malloc(fileSize);
+		fseek(fp, 0, SEEK_SET);
+		this->_hudFontFileCacheSize = fread(this->_hudFontFileCache, 1, fileSize, fp);
+		fclose(fp);
+		
+		if (this->_hudFontFileCacheSize != fileSize)
+		{
+			free(this->_hudFontFileCache);
+			this->_hudFontFileCache = NULL;
+			this->_hudFontFileCacheSize = 0;
+			return;
+		}
+	}
+	
+	error = FT_New_Memory_Face(this->_ftLibrary, this->_hudFontFileCache, this->_hudFontFileCacheSize, 0, &fontFace);
 	if (error == FT_Err_Unknown_File_Format)
 	{
 		printf("ClientDisplayPresenter: FreeType failed to load font face because it is in an unknown format from:\n%s\n", this->_lastFontFilePath);
@@ -490,7 +494,7 @@ void ClientDisplayPresenter::LoadHUDFont()
 		return;
 	}
 	
-	this->CopyHUDFont(fontFace, this->_glyphSize, this->_glyphTileSize, this->_glyphInfo);
+	this->CopyHUDFont(fontFace, glyphSize, glyphTileSize, this->_glyphInfo);
 	
 	FT_Done_Face(fontFace);
 }
@@ -525,6 +529,16 @@ float ClientDisplayPresenter::GetHUDObjectScale() const
 void ClientDisplayPresenter::SetHUDObjectScale(float objectScale)
 {
 	this->_hudObjectScale = objectScale;
+}
+
+bool ClientDisplayPresenter::WillHUDRenderMipmapped() const
+{
+	return this->_isHUDRenderMipmapped;
+}
+
+void ClientDisplayPresenter::SetHUDRenderMipmapped(const bool mipmapState)
+{
+	this->_isHUDRenderMipmapped = mipmapState;
 }
 
 bool ClientDisplayPresenter::GetHUDVisibility() const
@@ -626,12 +640,12 @@ void ClientDisplayPresenter::SetHUDShowInput(const bool visibleState)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorExecutionSpeed() const
+Color4u8 ClientDisplayPresenter::GetHUDColorExecutionSpeed() const
 {
 	return this->_hudColorExecutionSpeed;
 }
 
-void ClientDisplayPresenter::SetHUDColorExecutionSpeed(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorExecutionSpeed(Color4u8 color32)
 {
 	this->_hudColorExecutionSpeed = color32;
 	
@@ -642,12 +656,12 @@ void ClientDisplayPresenter::SetHUDColorExecutionSpeed(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorVideoFPS() const
+Color4u8 ClientDisplayPresenter::GetHUDColorVideoFPS() const
 {
 	return this->_hudColorVideoFPS;
 }
 
-void ClientDisplayPresenter::SetHUDColorVideoFPS(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorVideoFPS(Color4u8 color32)
 {
 	this->_hudColorVideoFPS = color32;
 	
@@ -658,12 +672,12 @@ void ClientDisplayPresenter::SetHUDColorVideoFPS(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorRender3DFPS() const
+Color4u8 ClientDisplayPresenter::GetHUDColorRender3DFPS() const
 {
 	return this->_hudColorRender3DFPS;
 }
 
-void ClientDisplayPresenter::SetHUDColorRender3DFPS(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorRender3DFPS(Color4u8 color32)
 {
 	this->_hudColorRender3DFPS = color32;
 	
@@ -674,12 +688,12 @@ void ClientDisplayPresenter::SetHUDColorRender3DFPS(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorFrameIndex() const
+Color4u8 ClientDisplayPresenter::GetHUDColorFrameIndex() const
 {
 	return this->_hudColorFrameIndex;
 }
 
-void ClientDisplayPresenter::SetHUDColorFrameIndex(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorFrameIndex(Color4u8 color32)
 {
 	this->_hudColorFrameIndex = color32;
 	
@@ -690,12 +704,12 @@ void ClientDisplayPresenter::SetHUDColorFrameIndex(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorLagFrameCount() const
+Color4u8 ClientDisplayPresenter::GetHUDColorLagFrameCount() const
 {
 	return this->_hudColorLagFrameCount;
 }
 
-void ClientDisplayPresenter::SetHUDColorLagFrameCount(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorLagFrameCount(Color4u8 color32)
 {
 	this->_hudColorLagFrameCount = color32;
 	
@@ -706,12 +720,12 @@ void ClientDisplayPresenter::SetHUDColorLagFrameCount(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorCPULoadAverage() const
+Color4u8 ClientDisplayPresenter::GetHUDColorCPULoadAverage() const
 {
 	return this->_hudColorCPULoadAverage;
 }
 
-void ClientDisplayPresenter::SetHUDColorCPULoadAverage(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorCPULoadAverage(Color4u8 color32)
 {
 	this->_hudColorCPULoadAverage = color32;
 	
@@ -722,12 +736,12 @@ void ClientDisplayPresenter::SetHUDColorCPULoadAverage(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorRTC() const
+Color4u8 ClientDisplayPresenter::GetHUDColorRTC() const
 {
 	return this->_hudColorRTC;
 }
 
-void ClientDisplayPresenter::SetHUDColorRTC(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorRTC(Color4u8 color32)
 {
 	this->_hudColorRTC = color32;
 	
@@ -738,12 +752,12 @@ void ClientDisplayPresenter::SetHUDColorRTC(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorInputPendingAndApplied() const
+Color4u8 ClientDisplayPresenter::GetHUDColorInputPendingAndApplied() const
 {
 	return this->_hudColorInputAppliedAndPending;
 }
 
-void ClientDisplayPresenter::SetHUDColorInputPendingAndApplied(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorInputPendingAndApplied(Color4u8 color32)
 {
 	this->_hudColorInputAppliedAndPending = color32;
 	
@@ -754,12 +768,12 @@ void ClientDisplayPresenter::SetHUDColorInputPendingAndApplied(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorInputAppliedOnly() const
+Color4u8 ClientDisplayPresenter::GetHUDColorInputAppliedOnly() const
 {
 	return this->_hudColorInputAppliedOnly;
 }
 
-void ClientDisplayPresenter::SetHUDColorInputAppliedOnly(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorInputAppliedOnly(Color4u8 color32)
 {
 	this->_hudColorInputAppliedOnly = color32;
 	
@@ -770,12 +784,12 @@ void ClientDisplayPresenter::SetHUDColorInputAppliedOnly(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetHUDColorInputPendingOnly() const
+Color4u8 ClientDisplayPresenter::GetHUDColorInputPendingOnly() const
 {
 	return this->_hudColorInputPendingOnly;
 }
 
-void ClientDisplayPresenter::SetHUDColorInputPendingOnly(uint32_t color32)
+void ClientDisplayPresenter::SetHUDColorInputPendingOnly(Color4u8 color32)
 {
 	this->_hudColorInputPendingOnly = color32;
 	
@@ -786,9 +800,9 @@ void ClientDisplayPresenter::SetHUDColorInputPendingOnly(uint32_t color32)
 	this->UpdateLayout();
 }
 
-uint32_t ClientDisplayPresenter::GetInputColorUsingStates(bool pendingState, bool appliedState)
+Color4u8 ClientDisplayPresenter::GetInputColorUsingStates(bool pendingState, bool appliedState)
 {
-	uint32_t color = LE_TO_LOCAL_32(0x80808080);
+	Color4u8 color = {0x80, 0x80, 0x80, 0x80};
 	
 	if (pendingState && appliedState)
 	{
@@ -942,8 +956,8 @@ void ClientDisplayPresenter::LoadDisplays()
 			break;
 	}
 	
-	const bool loadMainScreen  = this->_isSelectedDisplayEnabled[NDSDisplayID_Main]  && ((this->_renderProperty.mode == ClientDisplayMode_Main)  || (this->_renderProperty.mode == ClientDisplayMode_Dual));
-	const bool loadTouchScreen = this->_isSelectedDisplayEnabled[NDSDisplayID_Touch] && ((this->_renderProperty.mode == ClientDisplayMode_Touch) || (this->_renderProperty.mode == ClientDisplayMode_Dual)) && (this->_selectedSourceForDisplay[NDSDisplayID_Main] != this->_selectedSourceForDisplay[NDSDisplayID_Touch]);
+	const bool loadMainScreen  = this->_isSelectedDisplayEnabled[NDSDisplayID_Main]  && ((this->_propsApplied.mode == ClientDisplayMode_Main)  || (this->_propsApplied.mode == ClientDisplayMode_Dual));
+	const bool loadTouchScreen = this->_isSelectedDisplayEnabled[NDSDisplayID_Touch] && ((this->_propsApplied.mode == ClientDisplayMode_Touch) || (this->_propsApplied.mode == ClientDisplayMode_Dual)) && (this->_selectedSourceForDisplay[NDSDisplayID_Main] != this->_selectedSourceForDisplay[NDSDisplayID_Touch]);
 	
 	if (loadMainScreen)
 	{
@@ -976,15 +990,15 @@ void ClientDisplayPresenter::_ResizeCPUPixelScaler(const VideoFilterTypeID filte
 	const size_t newDstBufferWidth  = (this->_vf[NDSDisplayID_Main]->GetSrcWidth()  + this->_vf[NDSDisplayID_Touch]->GetSrcWidth())  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	const size_t newDstBufferHeight = (this->_vf[NDSDisplayID_Main]->GetSrcHeight() + this->_vf[NDSDisplayID_Touch]->GetSrcHeight()) * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	
-	size_t newMasterBufferSize = newDstBufferWidth * newDstBufferHeight * sizeof(uint32_t);
-	uint32_t *newMasterBuffer = (uint32_t *)malloc_alignedPage(newMasterBufferSize);
+	size_t newMasterBufferSize = newDstBufferWidth * newDstBufferHeight * sizeof(Color4u8);
+	Color4u8 *newMasterBuffer = (Color4u8 *)malloc_alignedPage(newMasterBufferSize);
 	memset(newMasterBuffer, 0, newMasterBufferSize);
 	
 	const size_t newDstBufferSingleWidth  = this->_vf[NDSDisplayID_Main]->GetSrcWidth()  * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	const size_t newDstBufferSingleHeight = this->_vf[NDSDisplayID_Main]->GetSrcHeight() * newFilterAttr.scaleMultiply / newFilterAttr.scaleDivide;
 	
-	this->_vf[NDSDisplayID_Main]->SetDstBufferPtr(newMasterBuffer);
-	this->_vf[NDSDisplayID_Touch]->SetDstBufferPtr(newMasterBuffer + (newDstBufferSingleWidth * newDstBufferSingleHeight));
+	this->_vf[NDSDisplayID_Main]->SetDstBufferPtr((uint32_t *)newMasterBuffer);
+	this->_vf[NDSDisplayID_Touch]->SetDstBufferPtr((uint32_t *)newMasterBuffer + (newDstBufferSingleWidth * newDstBufferSingleHeight));
 	
 	this->_vfMasterDstBuffer = newMasterBuffer;
 	this->_vfMasterDstBufferSize = newMasterBufferSize;
@@ -1000,7 +1014,7 @@ void ClientDisplayPresenter::UpdateLayout()
 	// Do nothing. This is implementation dependent.
 }
 
-void ClientDisplayPresenter::CopyFrameToBuffer(uint32_t *dstBuffer)
+void ClientDisplayPresenter::CopyFrameToBuffer(Color4u8 *dstBuffer)
 {
 	// Do nothing. This is implementation dependent.
 }
@@ -1175,7 +1189,7 @@ void ClientDisplayPresenter::ConvertNormalToTransformedBounds(const double scala
 double ClientDisplayPresenter::GetMaxScalarWithinBounds(const double normalBoundsWidth, const double normalBoundsHeight,
 														const double keepInBoundsWidth, const double keepInBoundsHeight)
 {
-	const double maxX = (normalBoundsWidth <= 0.0) ? 0.0 : keepInBoundsWidth / normalBoundsWidth;
+	const double maxX = (normalBoundsWidth  <= 0.0) ? 0.0 : keepInBoundsWidth  / normalBoundsWidth;
 	const double maxY = (normalBoundsHeight <= 0.0) ? 0.0 : keepInBoundsHeight / normalBoundsHeight;
 	
 	return (maxX <= maxY) ? maxX : maxY;
@@ -1221,6 +1235,157 @@ void ClientDisplayPresenter::CalculateNormalSize(const ClientDisplayMode mode, c
 	}
 }
 
+ClientDisplayPresenterProperties ClientDisplayPresenter::GetDefaultProperties()
+{
+	ClientDisplayPresenterProperties defaultProperty;
+	defaultProperty.mode      = ClientDisplayMode_Dual;
+	defaultProperty.layout    = ClientDisplayLayout_Vertical;
+	defaultProperty.order     = ClientDisplayOrder_MainFirst;
+	defaultProperty.gapScale  = 0.0;
+	defaultProperty.rotation  = 0.0;
+	ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(defaultProperty, 1.0, 1.0);
+	
+	return defaultProperty;
+}
+
+void ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(ClientDisplayPresenterProperties &inoutViewProps, double screenScale)
+{
+	inoutViewProps.screenGapDistance  = DS_DISPLAY_UNSCALED_GAP * inoutViewProps.gapScale;
+	
+	ClientDisplayPresenter::CalculateNormalSize(inoutViewProps.mode, inoutViewProps.layout, inoutViewProps.gapScale, inoutViewProps.screenNormalWidth, inoutViewProps.screenNormalHeight);
+	
+	inoutViewProps.screenUnscaledRotatedWidth  = inoutViewProps.screenNormalWidth;
+	inoutViewProps.screenUnscaledRotatedHeight = inoutViewProps.screenNormalHeight;
+	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, inoutViewProps.rotation, inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight);
+	
+	inoutViewProps.screenScale             = screenScale;
+	inoutViewProps.screenTransformedWidth  = inoutViewProps.screenUnscaledRotatedWidth  * screenScale;
+	inoutViewProps.screenTransformedHeight = inoutViewProps.screenUnscaledRotatedHeight * screenScale;
+}
+
+void ClientDisplayPresenter::CalculateViewPropertiesWithClientScalarOnly(ClientDisplayPresenterProperties &inoutViewProps, double clientScale)
+{
+	inoutViewProps.clientScale          = clientScale;
+	inoutViewProps.viewportActualWidth  = inoutViewProps.viewportLogicalWidth  * clientScale;
+	inoutViewProps.viewportActualHeight = inoutViewProps.viewportLogicalHeight * clientScale;
+	
+	inoutViewProps.hudGlyphTileSize = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * clientScale) + 0.0001;
+	inoutViewProps.hudGlyphSize     = ((double)inoutViewProps.hudGlyphTileSize * 0.75) + 0.0001;
+}
+
+void ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(ClientDisplayPresenterProperties &inoutViewProps, double screenScale, double clientScale)
+{
+	ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(inoutViewProps, screenScale);
+	
+	inoutViewProps.viewportLogicalWidth  = inoutViewProps.screenTransformedWidth;
+	inoutViewProps.viewportLogicalHeight = inoutViewProps.screenTransformedHeight;
+	
+	ClientDisplayPresenter::CalculateViewPropertiesWithClientScalarOnly(inoutViewProps, clientScale);
+}
+
+void ClientDisplayPresenter::CalculateViewPropertiesWithLogicalViewportSize(ClientDisplayPresenterProperties &inoutViewProps, double logicalWidth, double logicalHeight, double clientScale)
+{
+	inoutViewProps.screenGapDistance = DS_DISPLAY_UNSCALED_GAP * inoutViewProps.gapScale;
+	inoutViewProps.hudGlyphTileSize  = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * clientScale) + 0.0001;
+	inoutViewProps.hudGlyphSize      = ((double)inoutViewProps.hudGlyphTileSize * 0.75) + 0.0001;
+	
+	ClientDisplayPresenter::CalculateNormalSize(inoutViewProps.mode, inoutViewProps.layout, inoutViewProps.gapScale, inoutViewProps.screenNormalWidth, inoutViewProps.screenNormalHeight);
+	
+	inoutViewProps.screenUnscaledRotatedWidth  = inoutViewProps.screenNormalWidth;
+	inoutViewProps.screenUnscaledRotatedHeight = inoutViewProps.screenNormalHeight;
+	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, inoutViewProps.rotation, inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight);
+	
+	inoutViewProps.clientScale           = clientScale;
+	inoutViewProps.viewportLogicalWidth  = logicalWidth;
+	inoutViewProps.viewportLogicalHeight = logicalHeight;
+	inoutViewProps.viewportActualWidth   = logicalWidth  * clientScale;
+	inoutViewProps.viewportActualHeight  = logicalHeight * clientScale;
+}
+
+double ClientDisplayPresenter::CalculateViewPropertiesWithLogicalViewportSizeZoomed(ClientDisplayPresenterProperties &inoutViewProps, double logicalWidth, double logicalHeight, double clientScale)
+{
+	inoutViewProps.screenGapDistance = DS_DISPLAY_UNSCALED_GAP * inoutViewProps.gapScale;
+	inoutViewProps.hudGlyphTileSize  = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * clientScale) + 0.0001;
+	inoutViewProps.hudGlyphSize      = ((double)inoutViewProps.hudGlyphTileSize * 0.75) + 0.0001;
+	
+	ClientDisplayPresenter::CalculateNormalSize(inoutViewProps.mode, inoutViewProps.layout, inoutViewProps.gapScale, inoutViewProps.screenNormalWidth, inoutViewProps.screenNormalHeight);
+	
+	inoutViewProps.screenUnscaledRotatedWidth  = inoutViewProps.screenNormalWidth;
+	inoutViewProps.screenUnscaledRotatedHeight = inoutViewProps.screenNormalHeight;
+	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, inoutViewProps.rotation, inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight);
+	
+	inoutViewProps.clientScale           = clientScale;
+	inoutViewProps.viewportLogicalWidth  = logicalWidth;
+	inoutViewProps.viewportLogicalHeight = logicalHeight;
+	inoutViewProps.viewportActualWidth   = logicalWidth  * clientScale;
+	inoutViewProps.viewportActualHeight  = logicalHeight * clientScale;
+	
+	inoutViewProps.screenScale             = ClientDisplayPresenter::GetMaxScalarWithinBounds(inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight, inoutViewProps.viewportLogicalWidth, inoutViewProps.viewportLogicalHeight);
+	inoutViewProps.screenTransformedWidth  = inoutViewProps.screenUnscaledRotatedWidth  * inoutViewProps.screenScale;
+	inoutViewProps.screenTransformedHeight = inoutViewProps.screenUnscaledRotatedHeight * inoutViewProps.screenScale;
+	
+	return inoutViewProps.screenScale;
+}
+
+void ClientDisplayPresenter::CalculateViewPropertiesWithActualViewportSize(ClientDisplayPresenterProperties &inoutViewProps, double actualWidth, double actualHeight, double clientScale)
+{
+	inoutViewProps.screenGapDistance = DS_DISPLAY_UNSCALED_GAP * inoutViewProps.gapScale;
+	inoutViewProps.hudGlyphTileSize  = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * clientScale) + 0.0001;
+	inoutViewProps.hudGlyphSize      = ((double)inoutViewProps.hudGlyphTileSize * 0.75) + 0.0001;
+	
+	ClientDisplayPresenter::CalculateNormalSize(inoutViewProps.mode, inoutViewProps.layout, inoutViewProps.gapScale, inoutViewProps.screenNormalWidth, inoutViewProps.screenNormalHeight);
+	
+	inoutViewProps.screenUnscaledRotatedWidth  = inoutViewProps.screenNormalWidth;
+	inoutViewProps.screenUnscaledRotatedHeight = inoutViewProps.screenNormalHeight;
+	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, inoutViewProps.rotation, inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight);
+	
+	inoutViewProps.clientScale           = clientScale;
+	inoutViewProps.viewportActualWidth   = actualWidth;
+	inoutViewProps.viewportActualHeight  = actualHeight;
+	inoutViewProps.viewportLogicalWidth  = actualWidth  / clientScale;
+	inoutViewProps.viewportLogicalHeight = actualHeight / clientScale;
+}
+
+double ClientDisplayPresenter::CalculateViewPropertiesWithActualViewportSizeZoomed(ClientDisplayPresenterProperties &inoutViewProps, double actualWidth, double actualHeight, double clientScale)
+{
+	inoutViewProps.screenGapDistance = DS_DISPLAY_UNSCALED_GAP * inoutViewProps.gapScale;
+	inoutViewProps.hudGlyphTileSize  = ((double)HUD_TEXTBOX_BASEGLYPHSIZE * clientScale) + 0.0001;
+	inoutViewProps.hudGlyphSize      = ((double)inoutViewProps.hudGlyphTileSize * 0.75) + 0.0001;
+	
+	ClientDisplayPresenter::CalculateNormalSize(inoutViewProps.mode, inoutViewProps.layout, inoutViewProps.gapScale, inoutViewProps.screenNormalWidth, inoutViewProps.screenNormalHeight);
+	
+	inoutViewProps.screenUnscaledRotatedWidth  = inoutViewProps.screenNormalWidth;
+	inoutViewProps.screenUnscaledRotatedHeight = inoutViewProps.screenNormalHeight;
+	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, inoutViewProps.rotation, inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight);
+	
+	inoutViewProps.clientScale           = clientScale;
+	inoutViewProps.viewportActualWidth   = actualWidth;
+	inoutViewProps.viewportActualHeight  = actualHeight;
+	inoutViewProps.viewportLogicalWidth  = actualWidth  / clientScale;
+	inoutViewProps.viewportLogicalHeight = actualHeight / clientScale;
+	
+	inoutViewProps.screenScale             = ClientDisplayPresenter::GetMaxScalarWithinBounds(inoutViewProps.screenUnscaledRotatedWidth, inoutViewProps.screenUnscaledRotatedHeight, inoutViewProps.viewportLogicalWidth, inoutViewProps.viewportLogicalHeight);
+	inoutViewProps.screenTransformedWidth  = inoutViewProps.screenUnscaledRotatedWidth  * inoutViewProps.screenScale;
+	inoutViewProps.screenTransformedHeight = inoutViewProps.screenUnscaledRotatedHeight * inoutViewProps.screenScale;
+	
+	return inoutViewProps.screenScale;
+}
+
+double ClientDisplayPresenter::CalculateHUDObjectScale(const ClientDisplayPresenterProperties &inViewProps)
+{
+	double hudObjectScale = inViewProps.viewportLogicalWidth / inViewProps.screenNormalWidth;
+	if (hudObjectScale > 1.74939175)
+	{
+		// If the view scale is <= 1.74939175, we scale the HUD objects linearly. Otherwise, we scale
+		// the HUD objects logarithmically, up to a maximum scale of 3.0.
+		hudObjectScale = (-12000.0 * pow(hudObjectScale+4.5075, -5.0)) + 3.0;
+	}
+	
+	hudObjectScale *= inViewProps.clientScale;
+	
+	return hudObjectScale;
+}
+
 ClientDisplayViewInterface::ClientDisplayViewInterface()
 {
 	_displayViewID = 0;
@@ -1238,12 +1403,12 @@ ClientDisplayViewInterface::~ClientDisplayViewInterface()
 	this->_initialTouchInMajorDisplay = NULL;
 }
 
-int64_t ClientDisplayViewInterface::GetDisplayViewID()
+int32_t ClientDisplayViewInterface::GetDisplayViewID()
 {
 	return this->_displayViewID;
 }
 
-void ClientDisplayViewInterface::SetDisplayViewID(int64_t displayViewID)
+void ClientDisplayViewInterface::SetDisplayViewID(int32_t displayViewID)
 {
 	// This implementation-dependent value will never be used internally.
 	this->_displayViewID = displayViewID;
@@ -1309,21 +1474,17 @@ void ClientDisplayViewInterface::FlushAndFinalizeImmediate()
 
 // Touch screen input handling
 void ClientDisplayViewInterface::GetNDSPoint(const ClientDisplayPresenterProperties &props,
-											 const double logicalClientWidth, const double logicalClientHeight,
-											 const int inputID, const bool isInitialTouchPress,
 											 const double clientX, const double clientY,
-											 uint8_t &outX, uint8_t &outY) const
+											 const bool isInitialTouchPress,
+											 uint8_t &outX, uint8_t &outY, bool &outTouchPressInMajorDisplay)
 {
 	double x = clientX;
 	double y = clientY;
-	double w = props.normalWidth;
-	double h = props.normalHeight;
 	
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, props.rotation, w, h);
-	const double s = ClientDisplayPresenter::GetMaxScalarWithinBounds(w, h, logicalClientWidth, logicalClientHeight);
+	const double s = ClientDisplayPresenter::GetMaxScalarWithinBounds(props.screenUnscaledRotatedWidth, props.screenUnscaledRotatedHeight, props.viewportLogicalWidth, props.viewportLogicalHeight);
 	
-	ClientDisplayViewInterface::ConvertClientToNormalPoint(props.normalWidth, props.normalHeight,
-														   logicalClientWidth, logicalClientHeight,
+	ClientDisplayViewInterface::ConvertClientToNormalPoint(props.screenNormalWidth, props.screenNormalHeight,
+														   props.viewportLogicalWidth, props.viewportLogicalHeight,
 														   s,
 														   props.rotation,
 														   x, y);
@@ -1349,13 +1510,13 @@ void ClientDisplayViewInterface::GetNDSPoint(const ClientDisplayPresenterPropert
 				if (isInitialTouchPress)
 				{
 					const bool isClickWithinMajorDisplay = (props.order == ClientDisplayOrder_TouchFirst) && (x >= 0.0) && (x < 256.0);
-					(*_initialTouchInMajorDisplay)[inputID] = isClickWithinMajorDisplay;
+					outTouchPressInMajorDisplay = isClickWithinMajorDisplay;
 				}
 				
-				const bool handleClickInMajorDisplay = (*_initialTouchInMajorDisplay)[inputID];
+				const bool handleClickInMajorDisplay = outTouchPressInMajorDisplay;
 				if (!handleClickInMajorDisplay)
 				{
-					const double minorDisplayScale = (props.normalWidth - (double)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (double)GPU_FRAMEBUFFER_NATIVE_WIDTH;
+					const double minorDisplayScale = (props.screenNormalWidth - (double)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (double)GPU_FRAMEBUFFER_NATIVE_WIDTH;
 					x = (x - GPU_FRAMEBUFFER_NATIVE_WIDTH) / minorDisplayScale;
 					y = y / minorDisplayScale;
 				}
@@ -1366,7 +1527,7 @@ void ClientDisplayViewInterface::GetNDSPoint(const ClientDisplayPresenterPropert
 			{
 				if (props.order == ClientDisplayOrder_TouchFirst)
 				{
-					y -= ((double)GPU_FRAMEBUFFER_NATIVE_HEIGHT + props.gapDistance);
+					y -= ((double)GPU_FRAMEBUFFER_NATIVE_HEIGHT + props.screenGapDistance);
 				}
 				break;
 			}
@@ -1396,6 +1557,21 @@ void ClientDisplayViewInterface::GetNDSPoint(const ClientDisplayPresenterPropert
 	
 	outX = (u8)(x + 0.001);
 	outY = (u8)(y + 0.001);
+}
+
+void ClientDisplayViewInterface::GetNDSPoint(const ClientDisplayPresenterProperties &props,
+											 const double clientX, const double clientY,
+											 const int inputID, const bool isInitialTouchPress,
+											 uint8_t &outX, uint8_t &outY) const
+{
+	bool isClickInMajorDisplay = (*this->_initialTouchInMajorDisplay)[inputID];
+	
+	ClientDisplayViewInterface::GetNDSPoint(props,
+											clientX, clientY,
+											isInitialTouchPress,
+											outX, outY, isClickInMajorDisplay);
+	
+	(*this->_initialTouchInMajorDisplay)[inputID] = isClickInMajorDisplay;
 }
 
 /********************************************************************************************
@@ -1521,7 +1697,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 	
 	const char *cString = hudString.c_str();
 	const size_t textLength = (hudString.length() <= HUD_TEXT_MAX_CHARACTERS) ? hudString.length() : HUD_TEXT_MAX_CHARACTERS;
-	const float charSize = this->_glyphSize;
+	const float charSize = this->_propsApplied.hudGlyphSize;
 	const float lineHeight = charSize * 0.8f;
 	const float textBoxTextOffset = charSize * 0.25f;
 	float charLocX = textBoxTextOffset;
@@ -1558,7 +1734,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 			continue;
 		}
 		
-		const float charWidth = this->_glyphInfo[c].width * charSize / (float)this->_glyphTileSize;
+		const float charWidth = this->_glyphInfo[c].width * charSize / (float)this->_propsApplied.hudGlyphTileSize;
 		
 		vtxPositionBufferPtr[j+0] = charLocX;					vtxPositionBufferPtr[j+1] = charLocY + charSize;	// Top Left
 		vtxPositionBufferPtr[j+2] = charLocX + charWidth;		vtxPositionBufferPtr[j+3] = charLocY + charSize;	// Top Right
@@ -1573,7 +1749,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 		textBoxScale = HUD_TEXTBOX_BASE_SCALE * HUD_TEXTBOX_MIN_SCALE;
 	}
 	
-	textBoxScale /= this->_scaleFactor;
+	textBoxScale /= this->_propsApplied.clientScale;
 	
 	float boxOffset = 8.0f * HUD_TEXTBOX_BASE_SCALE * this->_hudObjectScale;
 	if (boxOffset < 1.0f)
@@ -1585,7 +1761,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 		boxOffset = 8.0f;
 	}
 	
-	boxOffset *= this->_scaleFactor;
+	boxOffset *= this->_propsApplied.clientScale;
 	
 	// Set the width of the text box
 	vtxPositionBufferPtr[2] += textBoxWidth;
@@ -1612,7 +1788,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 	for (size_t k = 0; k < HUD_INPUT_ELEMENT_LENGTH; i++, j+=8, k++)
 	{
 		const char c = hudInputString[k];
-		const float charWidth = this->_glyphInfo[c].width * charSize / (float)this->_glyphTileSize;
+		const float charWidth = this->_glyphInfo[c].width * charSize / (float)this->_propsApplied.hudGlyphTileSize;
 		
 		vtxPositionBufferPtr[j+0] = charLocX;					vtxPositionBufferPtr[j+1] = charLocY + charSize;	// Top Left
 		vtxPositionBufferPtr[j+2] = charLocX + charWidth;		vtxPositionBufferPtr[j+3] = charLocY + charSize;	// Top Right
@@ -1627,7 +1803,7 @@ void ClientDisplay3DPresenter::SetHUDPositionVertices(float viewportWidth, float
 		inputScale = 0.45 * 1.0;
 	}
 	
-	inputScale /= this->_scaleFactor;
+	inputScale /= this->_propsApplied.clientScale;
 	
 	for (size_t k = (textLength * 8); k < ((textLength + HUD_INPUT_ELEMENT_LENGTH) * 8); k+=2)
 	{
@@ -1647,188 +1823,189 @@ void ClientDisplay3DPresenter::SetHUDTouchLinePositionVertices(float *vtxBufferP
 {
 	const float x = (this->_ndsFrameInfo.inputStatesApplied.Touch == 0) ? this->_ndsFrameInfo.touchLocXApplied : this->_ndsFrameInfo.touchLocXPending;
 	const float y = 191.0f - ((this->_ndsFrameInfo.inputStatesApplied.Touch == 0) ? this->_ndsFrameInfo.touchLocYApplied : this->_ndsFrameInfo.touchLocYPending);
-	const float w = this->_renderProperty.normalWidth / 2.0f;
-	const float h = this->_renderProperty.normalHeight / 2.0f;
+	const float w = this->_propsApplied.screenNormalWidth  / 2.0f;
+	const float h = this->_propsApplied.screenNormalHeight / 2.0f;
+	static const float native_w = (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;
 	
-	if (this->_renderProperty.mode == ClientDisplayMode_Dual)
+	if (this->_propsApplied.mode == ClientDisplayMode_Dual)
 	{
-		switch (this->_renderProperty.layout)
+		switch (this->_propsApplied.layout)
 		{
 			case ClientDisplayLayout_Horizontal:
 			{
-				if (this->_renderProperty.order == ClientDisplayOrder_MainFirst)
+				if (this->_propsApplied.order == ClientDisplayOrder_MainFirst)
 				{
-					vtxBufferPtr[0]		=  x;															vtxBufferPtr[1]		=  h;						// Vertical line, top left
-					vtxBufferPtr[2]		=  x + 1.0f;													vtxBufferPtr[3]		=  h;						// Vertical line, top right
-					vtxBufferPtr[4]		=  x + 1.0f;													vtxBufferPtr[5]		= -h;						// Vertical line, bottom right
-					vtxBufferPtr[6]		=  x;															vtxBufferPtr[7]		= -h;						// Vertical line, bottom left
+					vtxBufferPtr[0]  =  x;                          vtxBufferPtr[1]  =  h;                   // Vertical line, top left
+					vtxBufferPtr[2]  =  x + 1.0f;                   vtxBufferPtr[3]  =  h;                   // Vertical line, top right
+					vtxBufferPtr[4]  =  x + 1.0f;                   vtxBufferPtr[5]  = -h;                   // Vertical line, bottom right
+					vtxBufferPtr[6]  =  x;                          vtxBufferPtr[7]  = -h;                   // Vertical line, bottom left
 					
-					vtxBufferPtr[8]		=  0.0f;														vtxBufferPtr[9]		= -h + y + 1.0f;			// Horizontal line, top left
-					vtxBufferPtr[10]	=  w;															vtxBufferPtr[11]	= -h + y + 1.0f;			// Horizontal line, top right
-					vtxBufferPtr[12]	=  w;															vtxBufferPtr[13]	= -h + y;					// Horizontal line, bottom right
-					vtxBufferPtr[14]	=  0.0f;														vtxBufferPtr[15]	= -h + y;					// Horizontal line, bottom left
+					vtxBufferPtr[8]  =  0.0f;                       vtxBufferPtr[9]  = -h + y + 1.0f;        // Horizontal line, top left
+					vtxBufferPtr[10] =  w;                          vtxBufferPtr[11] = -h + y + 1.0f;        // Horizontal line, top right
+					vtxBufferPtr[12] =  w;                          vtxBufferPtr[13] = -h + y;               // Horizontal line, bottom right
+					vtxBufferPtr[14] =  0.0f;                       vtxBufferPtr[15] = -h + y;               // Horizontal line, bottom left
 				}
 				else
 				{
-					vtxBufferPtr[0]		= -w + x;														vtxBufferPtr[1]		=  h;						// Vertical line, top left
-					vtxBufferPtr[2]		= -w + x + 1.0f;												vtxBufferPtr[3]		=  h;						// Vertical line, top right
-					vtxBufferPtr[4]		= -w + x + 1.0f;												vtxBufferPtr[5]		= -h;						// Vertical line, bottom right
-					vtxBufferPtr[6]		= -w + x;														vtxBufferPtr[7]		= -h;						// Vertical line, bottom left
+					vtxBufferPtr[0]  = -w + x;                      vtxBufferPtr[1]  =  h;                   // Vertical line, top left
+					vtxBufferPtr[2]  = -w + x + 1.0f;               vtxBufferPtr[3]  =  h;                   // Vertical line, top right
+					vtxBufferPtr[4]  = -w + x + 1.0f;               vtxBufferPtr[5]  = -h;                   // Vertical line, bottom right
+					vtxBufferPtr[6]  = -w + x;                      vtxBufferPtr[7]  = -h;                   // Vertical line, bottom left
 					
-					vtxBufferPtr[8]		= -w;															vtxBufferPtr[9]		= -h + y + 1.0f;			// Horizontal line, top left
-					vtxBufferPtr[10]	=  0.0f;														vtxBufferPtr[11]	= -h + y + 1.0f;			// Horizontal line, top right
-					vtxBufferPtr[12]	=  0.0f;														vtxBufferPtr[13]	= -h + y;					// Horizontal line, bottom right
-					vtxBufferPtr[14]	= -w;															vtxBufferPtr[15]	= -h + y;					// Horizontal line, bottom left
+					vtxBufferPtr[8]  = -w;                          vtxBufferPtr[9]  = -h + y + 1.0f;        // Horizontal line, top left
+					vtxBufferPtr[10] =  0.0f;                       vtxBufferPtr[11] = -h + y + 1.0f;        // Horizontal line, top right
+					vtxBufferPtr[12] =  0.0f;                       vtxBufferPtr[13] = -h + y;               // Horizontal line, bottom right
+					vtxBufferPtr[14] = -w;                          vtxBufferPtr[15] = -h + y;               // Horizontal line, bottom left
 				}
 				
-				memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));							// Unused lines
+				memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));             // Unused lines
 				break;
 			}
 				
 			case ClientDisplayLayout_Hybrid_2_1:
 			{
-				vtxBufferPtr[0]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/2.0f);				vtxBufferPtr[1]		= -h + 96.0f;				// Minor bottom display, vertical line, top left
-				vtxBufferPtr[2]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/2.0f);		vtxBufferPtr[3]		= -h + 96.0f;				// Minor bottom display, vertical line, top right
-				vtxBufferPtr[4]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/2.0f);		vtxBufferPtr[5]		= -h;						// Minor bottom display, vertical line, bottom right
-				vtxBufferPtr[6]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/2.0f);				vtxBufferPtr[7]		= -h;						// Minor bottom display, vertical line, bottom left
+				vtxBufferPtr[0]  = -w + native_w + (x/2.0f);        vtxBufferPtr[1]  = -h + 96.0f;           // Minor bottom display, vertical line, top left
+				vtxBufferPtr[2]  = -w + native_w + ((x+1.0f)/2.0f); vtxBufferPtr[3]  = -h + 96.0f;           // Minor bottom display, vertical line, top right
+				vtxBufferPtr[4]  = -w + native_w + ((x+1.0f)/2.0f); vtxBufferPtr[5]  = -h;                   // Minor bottom display, vertical line, bottom right
+				vtxBufferPtr[6]  = -w + native_w + (x/2.0f);        vtxBufferPtr[7]  = -h;                   // Minor bottom display, vertical line, bottom left
 				
-				vtxBufferPtr[8]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[9]		= -h + ((y+1.0f)/2.0f);		// Minor bottom display, horizontal line, top left
-				vtxBufferPtr[10]	=  w;																vtxBufferPtr[11]	= -h + ((y+1.0f)/2.0f);		// Minor bottom display, horizontal line, top right
-				vtxBufferPtr[12]	=  w;																vtxBufferPtr[13]	= -h + (y/2.0f);			// Minor bottom display, horizontal line, bottom right
-				vtxBufferPtr[14]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[15]	= -h + (y/2.0f);			// Minor bottom display, horizontal line, bottom left
+				vtxBufferPtr[8]  = -w + native_w;                   vtxBufferPtr[9]  = -h + ((y+1.0f)/2.0f); // Minor bottom display, horizontal line, top left
+				vtxBufferPtr[10] =  w;                              vtxBufferPtr[11] = -h + ((y+1.0f)/2.0f); // Minor bottom display, horizontal line, top right
+				vtxBufferPtr[12] =  w;                              vtxBufferPtr[13] = -h + (y/2.0f);        // Minor bottom display, horizontal line, bottom right
+				vtxBufferPtr[14] = -w + native_w;                   vtxBufferPtr[15] = -h + (y/2.0f);        // Minor bottom display, horizontal line, bottom left
 				
-				if (this->_renderProperty.order == ClientDisplayOrder_MainFirst)
+				if (this->_propsApplied.order == ClientDisplayOrder_MainFirst)
 				{
-					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));													// Unused lines
+					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));         // Unused lines
 				}
 				else
 				{
-					vtxBufferPtr[16]	= -w + x;														vtxBufferPtr[17]	=  h;						// Major display, vertical line, top left
-					vtxBufferPtr[18]	= -w + x + 1.0f;												vtxBufferPtr[19]	=  h;						// Major display, vertical line, top right
-					vtxBufferPtr[20]	= -w + x + 1.0f;												vtxBufferPtr[21]	= -h;						// Major display, vertical line, bottom right
-					vtxBufferPtr[22]	= -w + x;														vtxBufferPtr[23]	= -h;						// Major display, vertical line, bottom left
+					vtxBufferPtr[16] = -w + x;                      vtxBufferPtr[17] =  h;                   // Major display, vertical line, top left
+					vtxBufferPtr[18] = -w + x + 1.0f;               vtxBufferPtr[19] =  h;                   // Major display, vertical line, top right
+					vtxBufferPtr[20] = -w + x + 1.0f;               vtxBufferPtr[21] = -h;                   // Major display, vertical line, bottom right
+					vtxBufferPtr[22] = -w + x;                      vtxBufferPtr[23] = -h;                   // Major display, vertical line, bottom left
 					
-					vtxBufferPtr[24]	= -w;															vtxBufferPtr[25]	= -h + y + 1.0f;			// Major display, horizontal line, top left
-					vtxBufferPtr[26]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[27]	= -h + y + 1.0f;			// Major display, horizontal line, top right
-					vtxBufferPtr[28]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[29]	= -h + y;					// Major display, horizontal line, bottom right
-					vtxBufferPtr[30]	= -w;															vtxBufferPtr[31]	= -h + y;					// Major display, horizontal line, bottom left
+					vtxBufferPtr[24] = -w;                          vtxBufferPtr[25] = -h + y + 1.0f;        // Major display, horizontal line, top left
+					vtxBufferPtr[26] = -w + native_w;               vtxBufferPtr[27] = -h + y + 1.0f;        // Major display, horizontal line, top right
+					vtxBufferPtr[28] = -w + native_w;               vtxBufferPtr[29] = -h + y;               // Major display, horizontal line, bottom right
+					vtxBufferPtr[30] = -w;                          vtxBufferPtr[31] = -h + y;               // Major display, horizontal line, bottom left
 				}
 				break;
 			}
 				
 			case ClientDisplayLayout_Hybrid_16_9:
 			{
-				vtxBufferPtr[0]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/3.0f);				vtxBufferPtr[1]		= -h + 64.0f;				// Minor bottom display, vertical line, top left
-				vtxBufferPtr[2]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/3.0f);		vtxBufferPtr[3]		= -h + 64.0f;				// Minor bottom display, vertical line, top right
-				vtxBufferPtr[4]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/3.0f);		vtxBufferPtr[5]		= -h;						// Minor bottom display, vertical line, bottom right
-				vtxBufferPtr[6]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/3.0f);				vtxBufferPtr[7]		= -h;						// Minor bottom display, vertical line, bottom left
+				vtxBufferPtr[0]  = -w + native_w + (x/3.0f);        vtxBufferPtr[1]  = -h + 64.0f;           // Minor bottom display, vertical line, top left
+				vtxBufferPtr[2]  = -w + native_w + ((x+1.0f)/3.0f); vtxBufferPtr[3]  = -h + 64.0f;           // Minor bottom display, vertical line, top right
+				vtxBufferPtr[4]  = -w + native_w + ((x+1.0f)/3.0f); vtxBufferPtr[5]  = -h;                   // Minor bottom display, vertical line, bottom right
+				vtxBufferPtr[6]  = -w + native_w + (x/3.0f);        vtxBufferPtr[7]  = -h;                   // Minor bottom display, vertical line, bottom left
 				
-				vtxBufferPtr[8]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[9]		= -h + ((y+1.0f)/3.0f);		// Minor bottom display, horizontal line, top left
-				vtxBufferPtr[10]	=  w;																vtxBufferPtr[11]	= -h + ((y+1.0f)/3.0f);		// Minor bottom display, horizontal line, top right
-				vtxBufferPtr[12]	=  w;																vtxBufferPtr[13]	= -h + (y/3.0f);			// Minor bottom display, horizontal line, bottom right
-				vtxBufferPtr[14]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[15]	= -h + (y/3.0f);			// Minor bottom display, horizontal line, bottom left
+				vtxBufferPtr[8]  = -w + native_w;                   vtxBufferPtr[9]  = -h + ((y+1.0f)/3.0f); // Minor bottom display, horizontal line, top left
+				vtxBufferPtr[10] =  w;                              vtxBufferPtr[11] = -h + ((y+1.0f)/3.0f); // Minor bottom display, horizontal line, top right
+				vtxBufferPtr[12] =  w;                              vtxBufferPtr[13] = -h + (y/3.0f);        // Minor bottom display, horizontal line, bottom right
+				vtxBufferPtr[14] = -w + native_w;                   vtxBufferPtr[15] = -h + (y/3.0f);        // Minor bottom display, horizontal line, bottom left
 				
-				if (this->_renderProperty.order == ClientDisplayOrder_MainFirst)
+				if (this->_propsApplied.order == ClientDisplayOrder_MainFirst)
 				{
-					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));													// Unused lines
+					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));         // Unused lines
 				}
 				else
 				{
-					vtxBufferPtr[16]	= -w + x;														vtxBufferPtr[17]	=  h;						// Major display, vertical line, top left
-					vtxBufferPtr[18]	= -w + x + 1.0f;												vtxBufferPtr[19]	=  h;						// Major display, vertical line, top right
-					vtxBufferPtr[20]	= -w + x + 1.0f;												vtxBufferPtr[21]	= -h;						// Major display, vertical line, bottom right
-					vtxBufferPtr[22]	= -w + x;														vtxBufferPtr[23]	= -h;						// Major display, vertical line, bottom left
+					vtxBufferPtr[16] = -w + x;                      vtxBufferPtr[17] =  h;                   // Major display, vertical line, top left
+					vtxBufferPtr[18] = -w + x + 1.0f;               vtxBufferPtr[19] =  h;                   // Major display, vertical line, top right
+					vtxBufferPtr[20] = -w + x + 1.0f;               vtxBufferPtr[21] = -h;                   // Major display, vertical line, bottom right
+					vtxBufferPtr[22] = -w + x;                      vtxBufferPtr[23] = -h;                   // Major display, vertical line, bottom left
 					
-					vtxBufferPtr[24]	= -w;															vtxBufferPtr[25]	= -h + y + 1.0f;			// Major display, horizontal line, top left
-					vtxBufferPtr[26]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[27]	= -h + y + 1.0f;			// Major display, horizontal line, top right
-					vtxBufferPtr[28]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[29]	= -h + y;					// Major display, horizontal line, bottom right
-					vtxBufferPtr[30]	= -w;															vtxBufferPtr[31]	= -h + y;					// Major display, horizontal line, bottom left
+					vtxBufferPtr[24] = -w;                          vtxBufferPtr[25] = -h + y + 1.0f;        // Major display, horizontal line, top left
+					vtxBufferPtr[26] = -w + native_w;               vtxBufferPtr[27] = -h + y + 1.0f;        // Major display, horizontal line, top right
+					vtxBufferPtr[28] = -w + native_w;               vtxBufferPtr[29] = -h + y;               // Major display, horizontal line, bottom right
+					vtxBufferPtr[30] = -w;                          vtxBufferPtr[31] = -h + y;               // Major display, horizontal line, bottom left
 				}
 				break;
 			}
 				
 			case ClientDisplayLayout_Hybrid_16_10:
 			{
-				vtxBufferPtr[0]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/5.0f);				vtxBufferPtr[1]		= -h + 38.4f;				// Minor bottom display, vertical line, top left
-				vtxBufferPtr[2]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/5.0f);		vtxBufferPtr[3]		= -h + 38.4f;				// Minor bottom display, vertical line, top right
-				vtxBufferPtr[4]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + ((x+1.0f)/5.0f);		vtxBufferPtr[5]		= -h;						// Minor bottom display, vertical line, bottom right
-				vtxBufferPtr[6]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH + (x/5.0f);				vtxBufferPtr[7]		= -h;						// Minor bottom display, vertical line, bottom left
+				vtxBufferPtr[0]  = -w + native_w + (x/5.0f);        vtxBufferPtr[1]  = -h + 38.4f;           // Minor bottom display, vertical line, top left
+				vtxBufferPtr[2]  = -w + native_w + ((x+1.0f)/5.0f); vtxBufferPtr[3]  = -h + 38.4f;           // Minor bottom display, vertical line, top right
+				vtxBufferPtr[4]  = -w + native_w + ((x+1.0f)/5.0f); vtxBufferPtr[5]  = -h;                   // Minor bottom display, vertical line, bottom right
+				vtxBufferPtr[6]  = -w + native_w + (x/5.0f);        vtxBufferPtr[7]  = -h;                   // Minor bottom display, vertical line, bottom left
 				
-				vtxBufferPtr[8]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[9]		= -h + ((y+1.0f)/5.0f);		// Minor bottom display, horizontal line, top left
-				vtxBufferPtr[10]	=  w;																vtxBufferPtr[11]	= -h + ((y+1.0f)/5.0f);		// Minor bottom display, horizontal line, top right
-				vtxBufferPtr[12]	=  w;																vtxBufferPtr[13]	= -h + (y/5.0f);			// Minor bottom display, horizontal line, bottom right
-				vtxBufferPtr[14]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;							vtxBufferPtr[15]	= -h + (y/5.0f);			// Minor bottom display, horizontal line, bottom left
+				vtxBufferPtr[8]  = -w + native_w;                   vtxBufferPtr[9]  = -h + ((y+1.0f)/5.0f); // Minor bottom display, horizontal line, top left
+				vtxBufferPtr[10] =  w;                              vtxBufferPtr[11] = -h + ((y+1.0f)/5.0f); // Minor bottom display, horizontal line, top right
+				vtxBufferPtr[12] =  w;                              vtxBufferPtr[13] = -h + (y/5.0f);        // Minor bottom display, horizontal line, bottom right
+				vtxBufferPtr[14] = -w + native_w;                   vtxBufferPtr[15] = -h + (y/5.0f);        // Minor bottom display, horizontal line, bottom left
 				
-				if (this->_renderProperty.order == ClientDisplayOrder_MainFirst)
+				if (this->_propsApplied.order == ClientDisplayOrder_MainFirst)
 				{
-					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));													// Unused lines
+					memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));         // Unused lines
 				}
 				else
 				{
-					vtxBufferPtr[16]	= -w + x;														vtxBufferPtr[17]	=  h;						// Major display, vertical line, top left
-					vtxBufferPtr[18]	= -w + x + 1.0f;												vtxBufferPtr[19]	=  h;						// Major display, vertical line, top right
-					vtxBufferPtr[20]	= -w + x + 1.0f;												vtxBufferPtr[21]	= -h;						// Major display, vertical line, bottom right
-					vtxBufferPtr[22]	= -w + x;														vtxBufferPtr[23]	= -h;						// Major display, vertical line, bottom left
+					vtxBufferPtr[16] = -w + x;                      vtxBufferPtr[17] =  h;                   // Major display, vertical line, top left
+					vtxBufferPtr[18] = -w + x + 1.0f;               vtxBufferPtr[19] =  h;                   // Major display, vertical line, top right
+					vtxBufferPtr[20] = -w + x + 1.0f;               vtxBufferPtr[21] = -h;                   // Major display, vertical line, bottom right
+					vtxBufferPtr[22] = -w + x;                      vtxBufferPtr[23] = -h;                   // Major display, vertical line, bottom left
 					
-					vtxBufferPtr[24]	= -w;															vtxBufferPtr[25]	= -h + y + 1.0f;			// Major display, horizontal line, top left
-					vtxBufferPtr[26]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[27]	= -h + y + 1.0f;			// Major display, horizontal line, top right
-					vtxBufferPtr[28]	= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;						vtxBufferPtr[29]	= -h + y;					// Major display, horizontal line, bottom right
-					vtxBufferPtr[30]	= -w;															vtxBufferPtr[31]	= -h + y;					// Major display, horizontal line, bottom left
+					vtxBufferPtr[24] = -w;                          vtxBufferPtr[25] = -h + y + 1.0f;        // Major display, horizontal line, top left
+					vtxBufferPtr[26] = -w + native_w;               vtxBufferPtr[27] = -h + y + 1.0f;        // Major display, horizontal line, top right
+					vtxBufferPtr[28] = -w + native_w;               vtxBufferPtr[29] = -h + y;               // Major display, horizontal line, bottom right
+					vtxBufferPtr[30] = -w;                          vtxBufferPtr[31] = -h + y;               // Major display, horizontal line, bottom left
 				}
 				break;
 			}
 				
 			default: // Default to vertical orientation.
 			{
-				const float g = (float)this->_renderProperty.gapDistance;
+				const float g = (float)this->_propsApplied.screenGapDistance;
 				
-				if (this->_renderProperty.order == ClientDisplayOrder_MainFirst)
+				if (this->_propsApplied.order == ClientDisplayOrder_MainFirst)
 				{
-					vtxBufferPtr[0]		= -w + x;														vtxBufferPtr[1]		= -g/2.0f;					// Vertical line, top left
-					vtxBufferPtr[2]		= -w + x + 1.0f;												vtxBufferPtr[3]		= -g/2.0f;					// Vertical line, top right
-					vtxBufferPtr[4]		= -w + x + 1.0f;												vtxBufferPtr[5]		= -h;						// Vertical line, bottom right
-					vtxBufferPtr[6]		= -w + x;														vtxBufferPtr[7]		= -h;						// Vertical line, bottom left
+					vtxBufferPtr[0]  = -w + x;                      vtxBufferPtr[1]  = -g/2.0f;              // Vertical line, top left
+					vtxBufferPtr[2]  = -w + x + 1.0f;               vtxBufferPtr[3]  = -g/2.0f;              // Vertical line, top right
+					vtxBufferPtr[4]  = -w + x + 1.0f;               vtxBufferPtr[5]  = -h;                   // Vertical line, bottom right
+					vtxBufferPtr[6]  = -w + x;                      vtxBufferPtr[7]  = -h;                   // Vertical line, bottom left
 					
-					vtxBufferPtr[8]		= -w;															vtxBufferPtr[9]		= -h + y + 1.0f;			// Horizontal line, top left
-					vtxBufferPtr[10]	=  w;															vtxBufferPtr[11]	= -h + y + 1.0f;			// Horizontal line, top right
-					vtxBufferPtr[12]	=  w;															vtxBufferPtr[13]	= -h + y;					// Horizontal line, bottom right
-					vtxBufferPtr[14]	= -w;															vtxBufferPtr[15]	= -h + y;					// Horizontal line, bottom left
+					vtxBufferPtr[8]  = -w;                          vtxBufferPtr[9]  = -h + y + 1.0f;        // Horizontal line, top left
+					vtxBufferPtr[10] =  w;                          vtxBufferPtr[11] = -h + y + 1.0f;        // Horizontal line, top right
+					vtxBufferPtr[12] =  w;                          vtxBufferPtr[13] = -h + y;               // Horizontal line, bottom right
+					vtxBufferPtr[14] = -w;                          vtxBufferPtr[15] = -h + y;               // Horizontal line, bottom left
 				}
 				else
 				{
-					vtxBufferPtr[0]		= -w + x;														vtxBufferPtr[1]		=  h;						// Vertical line, top left
-					vtxBufferPtr[2]		= -w + x + 1.0f;												vtxBufferPtr[3]		=  h;						// Vertical line, top right
-					vtxBufferPtr[4]		= -w + x + 1.0f;												vtxBufferPtr[5]		=  g/2.0f;					// Vertical line, bottom right
-					vtxBufferPtr[6]		= -w + x;														vtxBufferPtr[7]		=  g/2.0f;					// Vertical line, bottom left
+					vtxBufferPtr[0]  = -w + x;                      vtxBufferPtr[1]  =  h;                   // Vertical line, top left
+					vtxBufferPtr[2]  = -w + x + 1.0f;               vtxBufferPtr[3]  =  h;                   // Vertical line, top right
+					vtxBufferPtr[4]  = -w + x + 1.0f;               vtxBufferPtr[5]  =  g/2.0f;              // Vertical line, bottom right
+					vtxBufferPtr[6]  = -w + x;                      vtxBufferPtr[7]  =  g/2.0f;              // Vertical line, bottom left
 					
-					vtxBufferPtr[8]		= -w;															vtxBufferPtr[9]		=  g/2.0f + y + 1.0f;		// Horizontal line, top left
-					vtxBufferPtr[10]	=  w;															vtxBufferPtr[11]	=  g/2.0f + y + 1.0f;		// Horizontal line, top right
-					vtxBufferPtr[12]	=  w;															vtxBufferPtr[13]	=  g/2.0f + y;				// Horizontal line, bottom right
-					vtxBufferPtr[14]	= -w;															vtxBufferPtr[15]	=  g/2.0f + y;				// Horizontal line, bottom left
+					vtxBufferPtr[8]  = -w;                          vtxBufferPtr[9]  =  g/2.0f + y + 1.0f;   // Horizontal line, top left
+					vtxBufferPtr[10] =  w;                          vtxBufferPtr[11] =  g/2.0f + y + 1.0f;   // Horizontal line, top right
+					vtxBufferPtr[12] =  w;                          vtxBufferPtr[13] =  g/2.0f + y;          // Horizontal line, bottom right
+					vtxBufferPtr[14] = -w;                          vtxBufferPtr[15] =  g/2.0f + y;          // Horizontal line, bottom left
 				}
 				
-				memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));														// Unused lines
+				memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));             // Unused lines
 				break;
 			}
 		}
 	}
 	else // displayModeID == ClientDisplayMode_Main || displayModeID == ClientDisplayMode_Touch
 	{
-		vtxBufferPtr[0]		= -w + x;																	vtxBufferPtr[1]		=  h;						// Vertical line, top left
-		vtxBufferPtr[2]		= -w + x + 1.0f;															vtxBufferPtr[3]		=  h;						// Vertical line, top right
-		vtxBufferPtr[4]		= -w + x + 1.0f;															vtxBufferPtr[5]		= -h;						// Vertical line, bottom right
-		vtxBufferPtr[6]		= -w + x;																	vtxBufferPtr[7]		= -h;						// Vertical line, bottom left
+		vtxBufferPtr[0]  = -w + x;                                  vtxBufferPtr[1]  =  h;                   // Vertical line, top left
+		vtxBufferPtr[2]  = -w + x + 1.0f;                           vtxBufferPtr[3]  =  h;                   // Vertical line, top right
+		vtxBufferPtr[4]  = -w + x + 1.0f;                           vtxBufferPtr[5]  = -h;                   // Vertical line, bottom right
+		vtxBufferPtr[6]  = -w + x;                                  vtxBufferPtr[7]  = -h;                   // Vertical line, bottom left
 		
-		vtxBufferPtr[8]		= -w;																		vtxBufferPtr[9]		= -h + y + 1.0f;			// Horizontal line, top left
-		vtxBufferPtr[10]	=  w;																		vtxBufferPtr[11]	= -h + y + 1.0f;			// Horizontal line, top right
-		vtxBufferPtr[12]	=  w;																		vtxBufferPtr[13]	= -h + y;					// Horizontal line, bottom right
-		vtxBufferPtr[14]	= -w;																		vtxBufferPtr[15]	= -h + y;					// Horizontal line, bottom left
+		vtxBufferPtr[8]  = -w;                                      vtxBufferPtr[9]  = -h + y + 1.0f;        // Horizontal line, top left
+		vtxBufferPtr[10] =  w;                                      vtxBufferPtr[11] = -h + y + 1.0f;        // Horizontal line, top right
+		vtxBufferPtr[12] =  w;                                      vtxBufferPtr[13] = -h + y;               // Horizontal line, bottom right
+		vtxBufferPtr[14] = -w;                                      vtxBufferPtr[15] = -h + y;               // Horizontal line, bottom left
 		
-		memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));																// Alternate lines
+		memcpy(vtxBufferPtr + (2 * 8), vtxBufferPtr + (0 * 8), sizeof(float) * (2 * 8));                     // Alternate lines
 	}
 }
 
-void ClientDisplay3DPresenter::SetHUDColorVertices(uint32_t *vtxColorBufferPtr)
+void ClientDisplay3DPresenter::SetHUDColorVertices(Color4u8 *vtxColorBufferPtr)
 {
 	pthread_mutex_lock(&this->_mutexHUDString);
 	std::string hudString = this->_hudString;
@@ -1836,7 +2013,7 @@ void ClientDisplay3DPresenter::SetHUDColorVertices(uint32_t *vtxColorBufferPtr)
 	
 	const char *cString = hudString.c_str();
 	const size_t textLength = (hudString.length() <= HUD_TEXT_MAX_CHARACTERS) ? hudString.length() : HUD_TEXT_MAX_CHARACTERS;
-	uint32_t currentColor = LE_TO_LOCAL_32(0x40000000);
+	Color4u8 currentColor = {0x00, 0x00, 0x00, 0x40};
 	
 	// First, calculate the color of the text box.
 	// The text box should always be the first character in the string.
@@ -1938,16 +2115,16 @@ void ClientDisplay3DPresenter::SetHUDColorVertices(uint32_t *vtxColorBufferPtr)
 			continue;
 		}
 		
-		vtxColorBufferPtr[j+0] = currentColor;		// Top Left
-		vtxColorBufferPtr[j+1] = currentColor;		// Top Right
-		vtxColorBufferPtr[j+2] = currentColor;		// Bottom Right
-		vtxColorBufferPtr[j+3] = currentColor;		// Bottom Left
+		vtxColorBufferPtr[j+0].value = LE_TO_LOCAL_32(currentColor.value); // Top Left
+		vtxColorBufferPtr[j+1].value = LE_TO_LOCAL_32(currentColor.value); // Top Right
+		vtxColorBufferPtr[j+2].value = LE_TO_LOCAL_32(currentColor.value); // Bottom Right
+		vtxColorBufferPtr[j+3].value = LE_TO_LOCAL_32(currentColor.value); // Bottom Left
 	}
 	
 	// Fill in the vertices for the inputs.
 	// "<^>vABXYLRSsgf x:000 y:000";
 	
-	uint32_t inputColors[HUD_INPUT_ELEMENT_LENGTH];
+	Color4u8 inputColors[HUD_INPUT_ELEMENT_LENGTH];
 	inputColors[ 0] = this->GetInputColorUsingStates( (this->_ndsFrameInfo.inputStatesPending.Left == 0),   (this->_ndsFrameInfo.inputStatesApplied.Left == 0) );
 	inputColors[ 1] = this->GetInputColorUsingStates( (this->_ndsFrameInfo.inputStatesPending.Up == 0),     (this->_ndsFrameInfo.inputStatesApplied.Up == 0) );
 	inputColors[ 2] = this->GetInputColorUsingStates( (this->_ndsFrameInfo.inputStatesPending.Right == 0),  (this->_ndsFrameInfo.inputStatesApplied.Right == 0) );
@@ -1964,7 +2141,7 @@ void ClientDisplay3DPresenter::SetHUDColorVertices(uint32_t *vtxColorBufferPtr)
 	inputColors[13] = this->GetInputColorUsingStates( (this->_ndsFrameInfo.inputStatesPending.Lid == 0),    (this->_ndsFrameInfo.inputStatesApplied.Lid == 0) );
 	inputColors[14] = this->GetInputColorUsingStates( (this->_ndsFrameInfo.inputStatesPending.Touch == 0),  (this->_ndsFrameInfo.inputStatesApplied.Touch == 0) );
 	
-	uint32_t touchColor = inputColors[14];
+	Color4u8 touchColor = inputColors[14];
 	
 	for (size_t k = 15; k < HUD_INPUT_ELEMENT_LENGTH; k++)
 	{
@@ -1973,20 +2150,20 @@ void ClientDisplay3DPresenter::SetHUDColorVertices(uint32_t *vtxColorBufferPtr)
 	
 	for (size_t k = 0; k < HUD_INPUT_ELEMENT_LENGTH; i++, j+=4, k++)
 	{
-		vtxColorBufferPtr[j+0] = inputColors[k];		// Top Left
-		vtxColorBufferPtr[j+1] = inputColors[k];		// Top Right
-		vtxColorBufferPtr[j+2] = inputColors[k];		// Bottom Right
-		vtxColorBufferPtr[j+3] = inputColors[k];		// Bottom Left
+		vtxColorBufferPtr[j+0].value = LE_TO_LOCAL_32(inputColors[k].value); // Top Left
+		vtxColorBufferPtr[j+1].value = LE_TO_LOCAL_32(inputColors[k].value); // Top Right
+		vtxColorBufferPtr[j+2].value = LE_TO_LOCAL_32(inputColors[k].value); // Bottom Right
+		vtxColorBufferPtr[j+3].value = LE_TO_LOCAL_32(inputColors[k].value); // Bottom Left
 	}
 	
-	touchColor = ((this->_ndsFrameInfo.inputStatesPending.Touch != 0) && (this->_ndsFrameInfo.inputStatesApplied.Touch != 0)) ? 0x00000000 : (touchColor & LE_TO_LOCAL_32(0x00FFFFFF)) | LE_TO_LOCAL_32(0x60000000);
+	touchColor.value = ((this->_ndsFrameInfo.inputStatesPending.Touch != 0) && (this->_ndsFrameInfo.inputStatesApplied.Touch != 0)) ? 0x00000000 : LE_TO_LOCAL_32((touchColor.value & 0x00FFFFFF) | 0x60000000);
 	
 	for (size_t k = 0; k < HUD_INPUT_TOUCH_LINE_ELEMENTS; i++, j+=4, k++)
 	{
-		vtxColorBufferPtr[j+0] = touchColor;			// Top Left
-		vtxColorBufferPtr[j+1] = touchColor;			// Top Right
-		vtxColorBufferPtr[j+2] = touchColor;			// Bottom Right
-		vtxColorBufferPtr[j+3] = touchColor;			// Bottom Left
+		vtxColorBufferPtr[j+0] = touchColor; // Top Left
+		vtxColorBufferPtr[j+1] = touchColor; // Top Right
+		vtxColorBufferPtr[j+2] = touchColor; // Bottom Right
+		vtxColorBufferPtr[j+3] = touchColor; // Bottom Left
 	}
 }
 
@@ -2053,13 +2230,13 @@ void ClientDisplay3DPresenter::SetHUDTextureCoordinates(float *texCoordBufferPtr
 
 void ClientDisplay3DPresenter::SetScreenVertices(float *vtxBufferPtr)
 {
-	const float w = this->_renderProperty.normalWidth / 2.0f;
-	const float h = this->_renderProperty.normalHeight / 2.0f;
-	const size_t f = (this->_renderProperty.order == ClientDisplayOrder_MainFirst) ? 0 : 8;
+	const float w = this->_propsApplied.screenNormalWidth  / 2.0f;
+	const float h = this->_propsApplied.screenNormalHeight / 2.0f;
+	const size_t f = (this->_propsApplied.order == ClientDisplayOrder_MainFirst) ? 0 : 8;
 	
-	if (this->_renderProperty.mode == ClientDisplayMode_Dual)
+	if (this->_propsApplied.mode == ClientDisplayMode_Dual)
 	{
-		switch (this->_renderProperty.layout)
+		switch (this->_propsApplied.layout)
 		{
 			case ClientDisplayLayout_Horizontal:
 			{
@@ -2100,7 +2277,7 @@ void ClientDisplay3DPresenter::SetScreenVertices(float *vtxBufferPtr)
 				
 			case ClientDisplayLayout_Hybrid_16_9:
 			{
-				const float g = (float)this->_renderProperty.gapDistance * (this->_renderProperty.normalWidth - (float)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;
+				const float g = (float)this->_propsApplied.screenGapDistance * (this->_propsApplied.screenNormalWidth - (float)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;
 				
 				vtxBufferPtr[0]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;		vtxBufferPtr[1]		= -h + g + (64.0f * 2.0f);	// Minor top display, top left
 				vtxBufferPtr[2]		=  w;											vtxBufferPtr[3]		= -h + g + (64.0f * 2.0f);	// Minor top display, top right
@@ -2123,7 +2300,7 @@ void ClientDisplay3DPresenter::SetScreenVertices(float *vtxBufferPtr)
 				
 			case ClientDisplayLayout_Hybrid_16_10:
 			{
-				const float g = (float)this->_renderProperty.gapDistance * (this->_renderProperty.normalWidth - (float)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;
+				const float g = (float)this->_propsApplied.screenGapDistance * (this->_propsApplied.screenNormalWidth - (float)GPU_FRAMEBUFFER_NATIVE_WIDTH) / (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;
 				
 				vtxBufferPtr[0]		= -w + (float)GPU_FRAMEBUFFER_NATIVE_WIDTH;		vtxBufferPtr[1]		= -h + g + (38.4f * 2.0f);	// Minor top display, top left
 				vtxBufferPtr[2]		=  w;											vtxBufferPtr[3]		= -h + g + (38.4f * 2.0f);	// Minor top display, top right
@@ -2146,7 +2323,7 @@ void ClientDisplay3DPresenter::SetScreenVertices(float *vtxBufferPtr)
 				
 			default: // Default to vertical orientation.
 			{
-				const float g = (float)this->_renderProperty.gapDistance;
+				const float g = (float)this->_propsApplied.screenGapDistance;
 				
 				vtxBufferPtr[0+f]	= -w;									vtxBufferPtr[1+f]	=  h;						// Top display, top left
 				vtxBufferPtr[2+f]	=  w;									vtxBufferPtr[3+f]	=  h;						// Top display, top right

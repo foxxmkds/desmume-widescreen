@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2013-2018 DeSmuME team
+	Copyright (C) 2013-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -20,19 +20,10 @@
 #import "InputManager.h"
 
 #import "cocoa_core.h"
-#import "cocoa_GPU.h"
-#import "cocoa_file.h"
-#import "cocoa_input.h"
-#import "cocoa_output.h"
 #import "cocoa_globals.h"
-#import "cocoa_videofilter.h"
 #import "cocoa_util.h"
 
-#include "MacOGLDisplayView.h"
-
-#ifdef ENABLE_APPLE_METAL
-#include "MacMetalDisplayView.h"
-#endif
+#include "CocoaDisplayView.h"
 
 #include <Carbon/Carbon.h>
 
@@ -78,7 +69,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 #endif
 
-- (id)initWithWindowNibName:(NSString *)windowNibName emuControlDelegate:(EmuControllerDelegate *)theEmuController
+- (id)initWithWindowNibName:(NSString *)windowNibName
+		 emuControlDelegate:(EmuControllerDelegate *)theEmuController
+			 viewProperties:(const ClientDisplayPresenterProperties &)cdpp
+			isMinSizeNormal:(BOOL)isMinSizeNormal
+		 isShowingStatusBar:(BOOL)isShowingStatusBar
 {
 	self = [super initWithWindowNibName:windowNibName];
 	if (self == nil)
@@ -91,29 +86,19 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	assignedScreen = nil;
 	masterWindow = nil;
 	
-	// These need to be initialized first since there are dependencies on these.
-	_localViewProps.normalWidth = GPU_FRAMEBUFFER_NATIVE_WIDTH;
-	_localViewProps.normalHeight = GPU_FRAMEBUFFER_NATIVE_HEIGHT * 2.0;
-	_localViewProps.clientWidth = _localViewProps.normalWidth;
-	_localViewProps.clientHeight = _localViewProps.normalHeight;
-	_localViewProps.rotation = 0.0;
-	_localViewProps.viewScale = 1.0;
-	_localViewProps.gapScale = 0.0;
-	_localViewProps.gapDistance = DS_DISPLAY_UNSCALED_GAP * _localViewProps.gapScale;
-	_localViewProps.mode = ClientDisplayMode_Dual;
-	_localViewProps.layout = ClientDisplayLayout_Vertical;
-	_localViewProps.order = ClientDisplayOrder_MainFirst;
+	_localViewProps = cdpp;
+	ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(_localViewProps, cdpp.screenScale, cdpp.clientScale);
 	
-	_localViewScale = _localViewProps.viewScale;
-	_localRotation = 0.0;
-	_minDisplayViewSize = NSMakeSize(_localViewProps.clientWidth, _localViewProps.clientHeight + _localViewProps.gapDistance);
-	_isMinSizeNormal = YES;
-	_statusBarHeight = WINDOW_STATUS_BAR_HEIGHT;
+	_localScreenScale = cdpp.screenScale;
+	_localRotation = (cdpp.rotation == 0.0) ? 0.0 : 360.0 - cdpp.rotation;
+	_isMinSizeNormal = isMinSizeNormal;
+	_statusBarHeight = (isShowingStatusBar) ? WINDOW_STATUS_BAR_HEIGHT : 0;
 	_isUpdatingDisplayScaleValueOnly = NO;
-	_canUseMavericksFullScreen = IsOSXVersionSupported(10, 9, 0);
-	_masterWindowScale = 1.0;
-	_masterWindowFrame = NSMakeRect(0.0, 0.0, _localViewProps.clientWidth, _localViewProps.clientHeight + _localViewProps.gapDistance);
-	_masterStatusBarState = NO;
+	_canUseModernFullScreen = IsOSXVersionSupported(10, 7, 0);
+	
+	_masterWindowScale = _localScreenScale;
+	_masterWindowFrame = NSMakeRect(0.0, 0.0, _localViewProps.viewportLogicalWidth, _localViewProps.viewportLogicalHeight + _statusBarHeight);
+	_masterStatusBarState = isShowingStatusBar;
 	
 	[[NSNotificationCenter defaultCenter] addObserver:self
 											 selector:@selector(respondToScreenChange:)
@@ -148,7 +133,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	// 2. Resize the window as a result of setting displayScale
 	//
 	// Use the _isUpdatingDisplayScaleValueOnly flag to control this property's behavior.
-	_localViewScale = s;
+	_localScreenScale = s;
 	
 	if (!_isUpdatingDisplayScaleValueOnly)
 	{
@@ -159,7 +144,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (double) displayScale
 {
-	return _localViewScale;
+	return _localScreenScale;
 }
 
 - (void) setDisplayRotation:(double)angleDegrees
@@ -177,29 +162,31 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	
 	// Convert angle to clockwise-direction degrees (left-handed Cartesian coordinate system).
 	_localRotation = newAngleDegrees;
-	_localViewProps.rotation = 360.0 - _localRotation;
+	_localViewProps.rotation = (newAngleDegrees == 0.0) ? 0.0 : 360.0 - newAngleDegrees;
+	ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(_localViewProps, _localScreenScale);
 	
 	// Set the minimum content size for the window, since this will change based on rotation.
 	[self setIsMinSizeNormal:[self isMinSizeNormal]];
 	
 	if ([self isFullScreen])
 	{
-		[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+		MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+		dvo->CommitPresenterProperties(_localViewProps, true);
 	}
 	else
 	{
 		// Resize the window.
-		NSWindow *theWindow = [self window];
-		const NSSize oldBounds = [theWindow frame].size;
+		const NSSize oldBounds = [masterWindow frame].size;
 		[self resizeWithTransform];
-		const NSSize newBounds = [theWindow frame].size;
+		const NSSize newBounds = [masterWindow frame].size;
 		
 		// If the window size didn't change, it is possible that the old and new rotation angles
 		// are 180 degrees offset from each other. In this case, we'll need to force the
 		// display view to update itself.
-		if (oldBounds.width == newBounds.width && oldBounds.height == newBounds.height)
+		if ( (oldBounds.width == newBounds.width) && (oldBounds.height == newBounds.height) )
 		{
-			[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+			MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+			dvo->CommitPresenterProperties(_localViewProps, true);
 		}
 	}
 }
@@ -215,7 +202,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	                                ( ((_localViewProps.mode == ClientDisplayMode_Main) || (_localViewProps.mode == ClientDisplayMode_Touch)) && (displayModeID == ClientDisplayMode_Dual) );
 	_localViewProps.mode = (ClientDisplayMode)displayModeID;
 	
-	ClientDisplayPresenter::CalculateNormalSize((ClientDisplayMode)displayModeID, (ClientDisplayLayout)[self displayOrientation], [self displayGap], _localViewProps.normalWidth, _localViewProps.normalHeight);
+	ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(_localViewProps, _localScreenScale);
 	[self setIsMinSizeNormal:[self isMinSizeNormal]];
 	
 	if (![self isFullScreen] && willModeChangeSize)
@@ -224,7 +211,8 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	}
 	else
 	{
-		[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+		MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+		dvo->CommitPresenterProperties(_localViewProps, true);
 	}
 }
 
@@ -237,14 +225,15 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 {
 	_localViewProps.layout = (ClientDisplayLayout)theOrientation;
 	
-	ClientDisplayPresenter::CalculateNormalSize((ClientDisplayMode)[self displayMode], (ClientDisplayLayout)theOrientation, [self displayGap], _localViewProps.normalWidth, _localViewProps.normalHeight);
+	ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(_localViewProps, _localScreenScale);
 	[self setIsMinSizeNormal:[self isMinSizeNormal]];
 	
 	if ([self displayMode] == ClientDisplayMode_Dual)
 	{
 		if ([self isFullScreen])
 		{
-			[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+			MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+			dvo->CommitPresenterProperties(_localViewProps, true);
 		}
 		else
 		{
@@ -261,7 +250,9 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (void) setDisplayOrder:(NSInteger)theOrder
 {
 	_localViewProps.order = (ClientDisplayOrder)theOrder;
-	[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+	
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	dvo->CommitPresenterProperties(_localViewProps, true);
 }
 
 - (NSInteger) displayOrder
@@ -272,11 +263,13 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (void) setDisplayGap:(double)gapScalar
 {
 	_localViewProps.gapScale = gapScalar;
-	ClientDisplayPresenter::CalculateNormalSize((ClientDisplayMode)[self displayMode], (ClientDisplayLayout)[self displayOrientation], gapScalar, _localViewProps.normalWidth, _localViewProps.normalHeight);
+	ClientDisplayPresenter::CalculateViewPropertiesWithScreenScalarOnly(_localViewProps, _localScreenScale);
 	[self setIsMinSizeNormal:[self isMinSizeNormal]];
 	
 	if ([self displayMode] == ClientDisplayMode_Dual)
 	{
+		MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+		
 		if ([self isFullScreen])
 		{
 			switch ([self displayOrientation])
@@ -288,7 +281,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 				case ClientDisplayLayout_Hybrid_16_9:
 				case ClientDisplayLayout_Hybrid_16_10:
 				default:
-					[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+					dvo->CommitPresenterProperties(_localViewProps, true);
 					break;
 			}
 		}
@@ -298,7 +291,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 			{
 				case ClientDisplayLayout_Hybrid_16_9:
 				case ClientDisplayLayout_Hybrid_16_10:
-					[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
+					dvo->CommitPresenterProperties(_localViewProps, true);
 					break;
 					
 				case ClientDisplayLayout_Horizontal:
@@ -321,20 +314,18 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (void) setIsMinSizeNormal:(BOOL)theState
 {
 	_isMinSizeNormal = theState;
-	_minDisplayViewSize.width = _localViewProps.normalWidth;
-	_minDisplayViewSize.height = _localViewProps.normalHeight;
+	
+	// Set the minimum content size, keeping the display rotation in mind.
+	double unscaledRotatedMinWidth  = _localViewProps.screenUnscaledRotatedWidth;
+	double unscaledRotatedMinHeight = _localViewProps.screenUnscaledRotatedHeight;
 	
 	if (!_isMinSizeNormal)
 	{
-		_minDisplayViewSize.width /= 4.0;
-		_minDisplayViewSize.height /= 4.0;
+		unscaledRotatedMinWidth  /= 4.0;
+		unscaledRotatedMinHeight /= 4.0;
 	}
 	
-	// Set the minimum content size, keeping the display rotation in mind.
-	double transformedMinWidth = _minDisplayViewSize.width;
-	double transformedMinHeight = _minDisplayViewSize.height;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, transformedMinWidth, transformedMinHeight);
-	[[self window] setContentMinSize:NSMakeSize(transformedMinWidth, transformedMinHeight + _statusBarHeight)];
+	[masterWindow setContentMinSize:NSMakeSize(unscaledRotatedMinWidth, unscaledRotatedMinHeight + _statusBarHeight)];
 }
 
 - (BOOL) isMinSizeNormal
@@ -344,43 +335,52 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void) setIsShowingStatusBar:(BOOL)showStatusBar
 {
-	NSRect frameRect = [masterWindow frame];
-	
 	if (showStatusBar)
 	{
-		_statusBarHeight = WINDOW_STATUS_BAR_HEIGHT;
-		frameRect.size.height += WINDOW_STATUS_BAR_HEIGHT;
-		
-		NSRect screenFrame = [[masterWindow screen] visibleFrame];
-		if (frameRect.size.height > screenFrame.size.height)
+		if (_statusBarHeight < WINDOW_STATUS_BAR_HEIGHT)
 		{
-			NSRect windowContentRect = [[masterWindow contentView] bounds];
-			double widthToHeightRatio = windowContentRect.size.width / windowContentRect.size.height;
-			windowContentRect.size.height -= frameRect.size.height - screenFrame.size.height;
-			windowContentRect.size.width = windowContentRect.size.height * widthToHeightRatio;
+			_statusBarHeight = WINDOW_STATUS_BAR_HEIGHT;
 			
-			frameRect.size.height = screenFrame.size.height;
-			frameRect.size.width = windowContentRect.size.width;			
-		}
-		else
-		{
-			frameRect.origin.y -= WINDOW_STATUS_BAR_HEIGHT;
+			NSRect frameRect = [masterWindow frame];
+			frameRect.size.height += WINDOW_STATUS_BAR_HEIGHT;
+			
+			NSRect screenFrame = [[masterWindow screen] visibleFrame];
+			if (frameRect.size.height > screenFrame.size.height)
+			{
+				NSRect windowContentRect = [[masterWindow contentView] bounds];
+				double widthToHeightRatio = windowContentRect.size.width / windowContentRect.size.height;
+				windowContentRect.size.height -= frameRect.size.height - screenFrame.size.height;
+				windowContentRect.size.width = windowContentRect.size.height * widthToHeightRatio;
+				
+				frameRect.size.height = screenFrame.size.height;
+				frameRect.size.width = windowContentRect.size.width;
+			}
+			else
+			{
+				frameRect.origin.y -= WINDOW_STATUS_BAR_HEIGHT;
+			}
+			
+			[masterWindow setFrame:frameRect display:YES animate:NO];
 		}
 	}
 	else
 	{
-		_statusBarHeight = 0;
-		frameRect.origin.y += WINDOW_STATUS_BAR_HEIGHT;
-		frameRect.size.height -= WINDOW_STATUS_BAR_HEIGHT;
+		if (_statusBarHeight > 0)
+		{
+			_statusBarHeight = 0;
+			
+			NSRect frameRect = [masterWindow frame];
+			frameRect.origin.y += WINDOW_STATUS_BAR_HEIGHT;
+			frameRect.size.height -= WINDOW_STATUS_BAR_HEIGHT;
+			
+			[masterWindow setFrame:frameRect display:YES animate:NO];
+		}
 	}
-	
-	[[NSUserDefaults standardUserDefaults] setBool:showStatusBar forKey:@"DisplayView_ShowStatusBar"];
-	[masterWindow setFrame:frameRect display:YES animate:NO];
 }
 
 - (BOOL) isShowingStatusBar
 {
-	return !(_statusBarHeight == 0);
+	return (_statusBarHeight > 0);
 }
 
 #pragma mark Class Methods
@@ -388,6 +388,46 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (ClientDisplayPresenterProperties &) localViewProperties
 {
 	return _localViewProps;
+}
+
+- (void) setDisplayWindowByViewProperties:(const ClientDisplayPresenterProperties &)cdpp
+						  isMinSizeNormal:(BOOL)isMinSizeNormal
+					   isShowingStatusBar:(BOOL)isShowingStatusBar
+{
+	_localViewProps = cdpp;
+	_localScreenScale = cdpp.screenScale;
+	_localRotation  = (cdpp.rotation == 0.0) ? 0.0 : 360.0 - cdpp.rotation;
+	
+	_statusBarHeight = (isShowingStatusBar) ? WINDOW_STATUS_BAR_HEIGHT : 0;
+	
+	// Set the minimum content size.
+	_isMinSizeNormal = isMinSizeNormal;
+	
+	double unscaledRotatedMinWidth  = cdpp.screenUnscaledRotatedWidth;
+	double unscaledRotatedMinHeight = cdpp.screenUnscaledRotatedHeight;
+	
+	if (!isMinSizeNormal)
+	{
+		unscaledRotatedMinWidth  /= 4.0;
+		unscaledRotatedMinHeight /= 4.0;
+	}
+	
+	[masterWindow setContentMinSize:NSMakeSize(unscaledRotatedMinWidth, unscaledRotatedMinHeight + _statusBarHeight)];
+	
+	// Set the client size and resize the window.
+	const NSRect newWindowFrame = [self updateViewProperties];
+	const NSSize oldBounds = [masterWindow frame].size;
+	[masterWindow setFrame:newWindowFrame display:YES animate:NO];
+	const NSSize newBounds = [masterWindow frame].size;
+	
+	// Just because the window size didn't change doesn't mean that other view properties haven't
+	// changed. Assume that view properties were changed and force them to update, whether the
+	// window size changed or not.
+	if ( (oldBounds.width == newBounds.width) && (oldBounds.height == newBounds.height) )
+	{
+		MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+		dvo->CommitPresenterProperties(_localViewProps, true);
+	}
 }
 
 - (void) setDisplayMode:(ClientDisplayMode)mode
@@ -399,59 +439,38 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 		isMinSizeNormal:(BOOL)isMinSizeNormal
 	 isShowingStatusBar:(BOOL)isShowingStatusBar
 {
-	_statusBarHeight = (isShowingStatusBar) ? WINDOW_STATUS_BAR_HEIGHT : 0;
-	
-	_localViewScale = viewScale;
-	_localRotation = fmod(rotation, 360.0);
-	if (_localRotation < 0.0)
+	double cleanLocalRotation = fmod(rotation, 360.0);
+	if (cleanLocalRotation < 0.0)
 	{
-		_localRotation = 360.0 + _localRotation;
+		cleanLocalRotation = 360.0 + cleanLocalRotation;
 	}
 	
-	if (_localRotation == 360.0)
+	if (cleanLocalRotation == 360.0)
 	{
-		_localRotation = 0.0;
+		cleanLocalRotation = 0.0;
 	}
 	
-	_localViewProps.mode		= mode;
-	_localViewProps.layout		= layout;
-	_localViewProps.order		= order;
-	_localViewProps.viewScale	= _localViewScale;
-	_localViewProps.gapScale	= gapScale;
-	_localViewProps.gapDistance	= DS_DISPLAY_UNSCALED_GAP * gapScale;
-	_localViewProps.rotation	= 360.0 - _localRotation;
+	ClientDisplayPresenterProperties newViewProps;
+	newViewProps.mode        = mode;
+	newViewProps.layout      = layout;
+	newViewProps.order       = order;
+	newViewProps.gapScale    = gapScale;
+	newViewProps.rotation    = (cleanLocalRotation == 0.0) ? 0.0 : 360.0 - cleanLocalRotation;
+	newViewProps.clientScale = 1.0;
 	
-	ClientDisplayPresenter::CalculateNormalSize(mode, layout, gapScale, _localViewProps.normalWidth, _localViewProps.normalHeight);
-	
-	// Set the minimum content size.
-	_isMinSizeNormal = isMinSizeNormal;
-	_minDisplayViewSize.width = _localViewProps.normalWidth;
-	_minDisplayViewSize.height = _localViewProps.normalHeight;
-	
-	if (!_isMinSizeNormal)
+#if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
+	// Set up the scaling factor to distinguish between Retina and non-Retina windows.
+	if ([[self window] respondsToSelector:@selector(backingScaleFactor)])
 	{
-		_minDisplayViewSize.width /= 4.0;
-		_minDisplayViewSize.height /= 4.0;
+		newViewProps.clientScale = [[self window] backingScaleFactor];
 	}
+#endif
 	
-	double transformedMinWidth = _minDisplayViewSize.width;
-	double transformedMinHeight = _minDisplayViewSize.height;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, transformedMinWidth, transformedMinHeight);
-	[[self window] setContentMinSize:NSMakeSize(transformedMinWidth, transformedMinHeight + _statusBarHeight)];
+	ClientDisplayPresenter::CalculateViewPropertiesWithAllScalars(newViewProps, viewScale, newViewProps.clientScale);
 	
-	// Set the client size and resize the window.
-	const NSRect newWindowFrame = [self updateViewProperties];
-	const NSSize oldBounds = [masterWindow frame].size;
-	[masterWindow setFrame:newWindowFrame display:YES animate:NO];
-	const NSSize newBounds = [masterWindow frame].size;
-	
-	// Just because the window size didn't change doesn't mean that other view properties haven't
-	// changed. Assume that view properties were changed and force them to update, whether the
-	// window size changed or not.
-	if (oldBounds.width == newBounds.width && oldBounds.height == newBounds.height)
-	{
-		[[[self view] cdsVideoOutput] commitPresenterProperties:_localViewProps];
-	}
+	[self setDisplayWindowByViewProperties:newViewProps
+						   isMinSizeNormal:isMinSizeNormal
+						isShowingStatusBar:isShowingStatusBar];
 }
 
 - (void) setVideoPropertiesWithoutUpdateUsingPreferGPU:(BOOL)preferGPU
@@ -467,15 +486,6 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void) setupUserDefaults
 {
-	[self setDisplayMode:(ClientDisplayMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_Mode"]
-			   viewScale:([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Size"] / 100.0)
-				rotation:[[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayView_Rotation"]
-				  layout:(ClientDisplayLayout)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Orientation"]
-				   order:(ClientDisplayOrder)[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayViewCombo_Order"]
-				gapScale:([[NSUserDefaults standardUserDefaults] doubleForKey:@"DisplayViewCombo_Gap"] / 100.0)
-		 isMinSizeNormal:[self isMinSizeNormal]
-	  isShowingStatusBar:[[NSUserDefaults standardUserDefaults] boolForKey:@"DisplayView_ShowStatusBar"]];
-	
 	[[self view] setDisplayMainVideoSource:[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_DisplayMainVideoSource"]];
 	[[self view] setDisplayTouchVideoSource:[[NSUserDefaults standardUserDefaults] integerForKey:@"DisplayView_DisplayTouchVideoSource"]];
 	
@@ -494,47 +504,42 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	[[self view] setIsHUDRealTimeClockVisible:[[NSUserDefaults standardUserDefaults] boolForKey:@"HUD_ShowRTC"]];
 	[[self view] setIsHUDInputVisible:[[NSUserDefaults standardUserDefaults] boolForKey:@"HUD_ShowInput"]];
 	
-	[[self view] setHudColorExecutionSpeed:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_ExecutionSpeed"])]];
-	[[self view] setHudColorVideoFPS:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_VideoFPS"])]];
-	[[self view] setHudColorRender3DFPS:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_Render3DFPS"])]];
-	[[self view] setHudColorFrameIndex:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_FrameIndex"])]];
-	[[self view] setHudColorLagFrameCount:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_LagFrameCount"])]];
-	[[self view] setHudColorCPULoadAverage:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_CPULoadAverage"])]];
-	[[self view] setHudColorRTC:[CocoaDSUtil NSColorFromRGBA8888:LE_TO_LOCAL_32([[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_RTC"])]];
+	[[self view] setHudColorExecutionSpeed:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_ExecutionSpeed"]]];
+	[[self view] setHudColorVideoFPS:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_VideoFPS"]]];
+	[[self view] setHudColorRender3DFPS:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_Render3DFPS"]]];
+	[[self view] setHudColorFrameIndex:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_FrameIndex"]]];
+	[[self view] setHudColorLagFrameCount:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_LagFrameCount"]]];
+	[[self view] setHudColorCPULoadAverage:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_CPULoadAverage"]]];
+	[[self view] setHudColorRTC:[CocoaDSUtil NSColorFromRGBA8888:(uint32_t)[[NSUserDefaults standardUserDefaults] integerForKey:@"HUD_Color_RTC"]]];
 }
 
 - (BOOL) masterStatusBarState
 {
-	return (![self isFullScreen] || !_canUseMavericksFullScreen) ? [self isShowingStatusBar] : _masterStatusBarState;
+	return (![self isFullScreen] || !_canUseModernFullScreen) ? [self isShowingStatusBar] : _masterStatusBarState;
 }
 
 - (NSRect) masterWindowFrame
 {
-	return (![self isFullScreen] || !_canUseMavericksFullScreen) ? [masterWindow frame] : _masterWindowFrame;
+	return (![self isFullScreen] || !_canUseModernFullScreen) ? [masterWindow frame] : _masterWindowFrame;
 }
 
 - (double) masterWindowScale
 {
-	return (![self isFullScreen] || !_canUseMavericksFullScreen) ? [self displayScale] : _masterWindowScale;
+	return (![self isFullScreen] || !_canUseModernFullScreen) ? [self displayScale] : _masterWindowScale;
 }
 
 - (NSRect) updateViewProperties
 {
 	// Get the maximum scalar size within drawBounds.
-	double checkWidth = _localViewProps.normalWidth;
-	double checkHeight = _localViewProps.normalHeight;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, checkWidth, checkHeight);
-	
-	const double maxViewScaleInHostScreen = [self maxViewScaleInHostScreen:checkWidth height:checkHeight];
-	if (_localViewScale > maxViewScaleInHostScreen)
+	const double maxViewScaleInHostScreen = [self maxViewScaleInHostScreen:_localViewProps.screenUnscaledRotatedWidth height:_localViewProps.screenUnscaledRotatedHeight];
+	if (_localScreenScale > maxViewScaleInHostScreen)
 	{
-		_localViewScale = maxViewScaleInHostScreen;
+		_localScreenScale = maxViewScaleInHostScreen;
 	}
 	
 	// Get the new bounds for the window's content view based on the transformed draw bounds.
-	double transformedWidth = _localViewProps.normalWidth;
-	double transformedHeight = _localViewProps.normalHeight;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(_localViewScale, _localViewProps.rotation, transformedWidth, transformedHeight);
+	const double transformedWidth  = _localViewProps.screenUnscaledRotatedWidth  * _localScreenScale;
+	const double transformedHeight = _localViewProps.screenUnscaledRotatedHeight * _localScreenScale;
 	
 	// Get the center of the content view in screen coordinates.
 	const NSRect windowContentRect = [[masterWindow contentView] bounds];
@@ -559,18 +564,45 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	[masterWindow setFrame:newWindowFrame display:YES animate:NO];
 }
 
-- (double) maxViewScaleInHostScreen:(double)contentBoundsWidth height:(double)contentBoundsHeight
+- (double) maxViewScaleInHostScreen:(double)unscaledRotatedWidth height:(double)unscaledRotatedHeight
 {
-	// Determine the maximum scale based on the visible screen size (which
-	// doesn't include the menu bar or dock).
-	const NSRect screenFrame = [[NSScreen mainScreen] visibleFrame];
-	const NSRect windowFrame = [[self window] frameRectForContentRect:NSMakeRect(0.0, 0.0, contentBoundsWidth, contentBoundsHeight + _statusBarHeight)];
-	const NSSize visibleScreenBounds = { (screenFrame.size.width - (windowFrame.size.width - contentBoundsWidth)), (screenFrame.size.height - (windowFrame.size.height - contentBoundsHeight)) };
+	const NSScreen *windowScreen = [[self window] screen];
+	NSRect screenFrameVisible = [windowScreen visibleFrame];
 	
-	return ClientDisplayPresenter::GetMaxScalarWithinBounds(contentBoundsWidth, contentBoundsHeight, visibleScreenBounds.width, visibleScreenBounds.height);
+	// Account for the display notch, but only for macOS 12 Monterey and later.
+#if HAVE_OSAVAILABLE && defined(MAC_OS_VERSION_12_0) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_VERSION_12_0)
+	if (@available(macOS 12.0, *))
+	{
+		// The following code technically shouldn't be necessary, since [NSScreen visibleFrame] should already
+		// fully account for the auxillary left and right areas. It is only being included here as a reference
+		// for when a complete implementation is written that takes advantage of the auxillary areas.
+		//    - rogerman, 10/22/2026
+		
+		const NSEdgeInsets safeAreaInsets = [windowScreen safeAreaInsets];
+		if (safeAreaInsets.top > 0.0)
+		{
+			const NSRect screenFrame = [windowScreen frame];
+			const NSRect auxTopLeftArea  = [windowScreen auxiliaryTopLeftArea];
+			const NSRect auxTopRightArea = [windowScreen auxiliaryTopRightArea];
+			const CGFloat auxHeight = (auxTopLeftArea.size.height > auxTopRightArea.size.height) ? auxTopLeftArea.size.height : auxTopRightArea.size.height;
+			
+			if (auxHeight > screenFrame.size.height - (screenFrameVisible.origin.y - screenFrame.origin.y) - screenFrameVisible.size.height)
+			{
+				screenFrameVisible.size.height = screenFrame.size.height - (screenFrameVisible.origin.y - screenFrame.origin.y) - auxHeight;
+			}
+		}
+	}
+#endif
+	
+	// Determine the maximum scale based on the visible screen size (which
+	// doesn't include the menu bar, dock, or display notch).
+	const NSRect windowFrame = [[self window] frameRectForContentRect:NSMakeRect(0.0, 0.0, unscaledRotatedWidth, unscaledRotatedHeight)];
+	const NSSize visibleScreenBounds = { (screenFrameVisible.size.width - (windowFrame.size.width - unscaledRotatedWidth)), (screenFrameVisible.size.height - (windowFrame.size.height - unscaledRotatedHeight + _statusBarHeight)) };
+	
+	return ClientDisplayPresenter::GetMaxScalarWithinBounds(unscaledRotatedWidth, unscaledRotatedHeight, visibleScreenBounds.width, visibleScreenBounds.height);
 }
 
-- (void) enterFullScreen
+- (void) enterLegacyFullScreen
 {
 	NSScreen *targetScreen = [masterWindow screen];
 	
@@ -579,7 +611,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	if (_screenMap.find(targetScreen) != _screenMap.end())
 	{
 		DisplayWindowController *currentFullScreenWindow = _screenMap[targetScreen];
-		[currentFullScreenWindow exitFullScreen];
+		[currentFullScreenWindow exitLegacyFullScreen];
 	}
 	
 	[[self window] orderOut:nil];
@@ -592,15 +624,18 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	screenRect.origin.y = 0.0;
 	
 	DisplayFullScreenWindow *newFullScreenWindow = [[[DisplayFullScreenWindow alloc] initWithContentRect:screenRect
-																							   styleMask:NSBorderlessWindowMask
+																							   styleMask:WINDOWSTYLEMASK_BORDERLESS
 																								 backing:NSBackingStoreBuffered
 																								   defer:NO
 																								  screen:targetScreen] autorelease];
 	[newFullScreenWindow setHasShadow:NO];
-	[view setFrame:screenRect];
-	[[newFullScreenWindow contentView] addSubview:view];
-	[newFullScreenWindow setInitialFirstResponder:view];
 	[newFullScreenWindow setDelegate:self];
+	[self setWindow:newFullScreenWindow];
+	
+	[view removeFromSuperviewWithoutNeedingDisplay];
+	[[newFullScreenWindow contentView] addSubview:view];
+	[view setFrame:screenRect];
+	_localScreenScale = _localViewProps.screenScale;
 	
 	// If the target screen is the main screen (index 0), then autohide the menu bar and dock.
 	if (targetScreen == [[NSScreen screens] objectAtIndex:0])
@@ -609,7 +644,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	}
 	
 	// Show the full screen window.
-	[self setWindow:newFullScreenWindow];
+	[newFullScreenWindow setInitialFirstResponder:view];
 	[newFullScreenWindow makeKeyAndOrderFront:self];
 	[newFullScreenWindow makeMainWindow];
 	[newFullScreenWindow display];
@@ -618,7 +653,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	_screenMap[targetScreen] = self;
 }
 
-- (void) exitFullScreen
+- (void) exitLegacyFullScreen
 {
 	_screenMap.erase([self assignedScreen]);
 	[self setAssignedScreen:nil];
@@ -631,14 +666,16 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	}
 	
 	[self setWindow:masterWindow];
+	[view removeFromSuperviewWithoutNeedingDisplay];
+	[[masterWindow contentView] addSubview:view];
 	[self resizeWithTransform];
 	
 	NSRect viewFrame = [[masterWindow contentView] frame];
 	viewFrame.size.height -= _statusBarHeight;
 	viewFrame.origin.y = _statusBarHeight;
-    
 	[view setFrame:viewFrame];
-	[[masterWindow contentView] addSubview:view];
+	_localScreenScale = _localViewProps.screenScale;
+	
     [masterWindow setInitialFirstResponder:view];
 	[masterWindow makeKeyAndOrderFront:self];
 	[masterWindow makeMainWindow];
@@ -650,47 +687,49 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	NSScreen *screen = [[self window] screen];
 	NSDictionary *deviceDescription = [screen deviceDescription];
 	NSNumber *idNumber = (NSNumber *)[deviceDescription valueForKey:@"NSScreenNumber"];
-	CGDirectDisplayID displayID = [idNumber unsignedIntValue];
+	int32_t displayID = (int32_t)[idNumber intValue];
 	
-	[[[self view] cdsVideoOutput] setCurrentDisplayID:displayID];
-	[[[self view] cdsVideoOutput] clientDisplay3DView]->SetViewNeedsFlush();
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	dvo->SetDisplayViewID(displayID);
+	dvo->SetViewNeedsFlush();
 }
 
 - (void) respondToScreenChange:(NSNotification *)aNotification
 {
-	if (_canUseMavericksFullScreen)
+	// This method only applies for displays in full screen mode. For displays in
+	// windowed mode, we don't need to do anything.
+	if (![self isFullScreen])
 	{
 		return;
 	}
+	
+	// We only need to handle this ourselves for legacy full screen.
+	// Full screen mode from later macOS can handle this stuff automatically.
+	if (_canUseModernFullScreen)
+	{
+		return;
+	}
+	
+	NSArray *screenList = [NSScreen screens];
+	
+	// If the assigned screen was disconnected, exit full screen mode. Hopefully, the
+	// window will automatically move onto an available screen.
+	if (![screenList containsObject:[self assignedScreen]])
+	{
+		[self exitLegacyFullScreen];
+	}
 	else
 	{
-		// This method only applies for displays in full screen mode. For displays in
-		// windowed mode, we don't need to do anything.
-		if (![self isFullScreen])
-		{
-			return;
-		}
+		// There are many other reasons that a screen change would occur, but the only
+		// other one we care about is a resolution change. Let's just assume that a
+		// resolution change occurred and resize the full screen window.
+		NSRect screenRect = [assignedScreen frame];
+		[[self window] setFrame:screenRect display:NO];
 		
-		NSArray *screenList = [NSScreen screens];
-		
-		// If the assigned screen was disconnected, exit full screen mode. Hopefully, the
-		// window will automatically move onto an available screen.
-		if (![screenList containsObject:[self assignedScreen]])
-		{
-			[self exitFullScreen];
-		}
-		else
-		{
-			// There are many other reasons that a screen change would occur, but the only
-			// other one we care about is a resolution change. Let's just assume that a
-			// resolution change occurred and resize the full screen window.
-			NSRect screenRect = [assignedScreen frame];
-			[[self window] setFrame:screenRect display:NO];
-			
-			screenRect.origin.x = 0.0;
-			screenRect.origin.y = 0.0;
-			[view setFrame:screenRect];
-		}
+		screenRect.origin.x = 0.0;
+		screenRect.origin.y = 0.0;
+		[view setFrame:screenRect];
+		_localScreenScale = _localViewProps.screenScale;
 	}
 }
 
@@ -698,7 +737,8 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (IBAction) copy:(id)sender
 {
-	[[[self view] cdsVideoOutput] signalMessage:MESSAGE_COPY_TO_PASTEBOARD];
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	dvo->Dispatch(MESSAGE_COPY_TO_PASTEBOARD);
 }
 
 - (IBAction) changeHardwareMicGain:(id)sender
@@ -772,18 +812,16 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 		[self setIsMinSizeNormal:YES];
 		
 		// Set the minimum content size, keeping the display rotation in mind.
-		double transformedMinWidth = _minDisplayViewSize.width;
-		double transformedMinHeight = _minDisplayViewSize.height;
-		ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, transformedMinWidth, transformedMinHeight);
-		transformedMinHeight += _statusBarHeight;
+		const double unscaledRotatedMinWidth  = _localViewProps.screenUnscaledRotatedWidth;
+		const double unscaledRotatedMinHeight = _localViewProps.screenUnscaledRotatedHeight + _statusBarHeight;
 		
 		// Resize the window if it's smaller than the minimum content size.
 		NSRect windowContentRect = [masterWindow contentRectForFrameRect:[masterWindow frame]];
-		if (windowContentRect.size.width < transformedMinWidth || windowContentRect.size.height < transformedMinHeight)
+		if (windowContentRect.size.width < unscaledRotatedMinWidth || windowContentRect.size.height < unscaledRotatedMinHeight)
 		{
 			// Prepare to resize.
 			NSRect oldFrameRect = [masterWindow frame];
-			windowContentRect.size = NSMakeSize(transformedMinWidth, transformedMinHeight);
+			windowContentRect.size = NSMakeSize(unscaledRotatedMinWidth, unscaledRotatedMinHeight);
 			NSRect newFrameRect = [masterWindow frameRectForContentRect:windowContentRect];
 			
 			// Keep the window centered when expanding the size.
@@ -798,13 +836,15 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (IBAction) toggleStatusBar:(id)sender
 {
-	[self setIsShowingStatusBar:([self isShowingStatusBar]) ? NO : YES];
+	const BOOL willShowStatusBar = ([self isShowingStatusBar]) ? NO : YES;
+	[self setIsShowingStatusBar:willShowStatusBar];
+	[[NSUserDefaults standardUserDefaults] setBool:willShowStatusBar forKey:@"DisplayView_ShowStatusBar"];
 }
 
 - (IBAction) toggleFullScreenDisplay:(id)sender
 {
 #if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
-	if (_canUseMavericksFullScreen)
+	if (_canUseModernFullScreen)
 	{
 		[masterWindow toggleFullScreen:nil];
 	}
@@ -813,11 +853,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([self isFullScreen])
 		{
-			[self exitFullScreen];
+			[self exitLegacyFullScreen];
 		}
 		else
 		{
-			[self enterFullScreen];
+			[self enterLegacyFullScreen];
 		}
 	}
 }
@@ -840,6 +880,61 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (IBAction) changeCoreSpeed:(id)sender
 {
 	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed2x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed3x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed4x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed5x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed6x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed7x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed8x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed9x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed10x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleCoreSpeed24681x:(id)sender
+{
+	[emuControl changeCoreSpeed:sender];
+}
+
+- (IBAction) toggleSpeedLimiter:(id)sender
+{
+	[emuControl toggleSpeedLimiter:sender];
 }
 
 - (IBAction) openRom:(id)sender
@@ -1015,7 +1110,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 		
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:(viewScale == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:(viewScale == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(changeRotation:))
@@ -1031,16 +1126,16 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 					viewRotation == 180 ||
 					viewRotation == 270)
 				{
-					[(NSMenuItem *)theItem setState:NSOffState];
+					[(NSMenuItem *)theItem setState:GUI_STATE_OFF];
 				}
 				else
 				{
-					[(NSMenuItem *)theItem setState:NSOnState];
+					[(NSMenuItem *)theItem setState:GUI_STATE_ON];
 				}
 			}
 			else
 			{
-				[(NSMenuItem *)theItem setState:(viewRotation == [theItem tag]) ? NSOnState : NSOffState];
+				[(NSMenuItem *)theItem setState:(viewRotation == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 			}
 		}
 	}
@@ -1048,21 +1143,21 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([self displayMode] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([self displayMode] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(changeDisplayOrientation:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([self displayOrientation] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([self displayOrientation] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(changeDisplayOrder:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([self displayOrder] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([self displayOrder] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(changeDisplayGap:))
@@ -1081,16 +1176,16 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 						gapScalar == 150 ||
 						gapScalar == 200)
 					{
-						[(NSMenuItem *)theItem setState:NSOffState];
+						[(NSMenuItem *)theItem setState:GUI_STATE_OFF];
 					}
 					else
 					{
-						[(NSMenuItem *)theItem setState:NSOnState];
+						[(NSMenuItem *)theItem setState:GUI_STATE_ON];
 					}
 				}
 				else
 				{
-					[(NSMenuItem *)theItem setState:(gapScalar == [theItem tag]) ? NSOnState : NSOffState];
+					[(NSMenuItem *)theItem setState:(gapScalar == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 				}
 			}
 		}
@@ -1101,11 +1196,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 		{
 			if ([theItem tag] >= DISPLAY_VIDEO_SOURCE_TOUCH_TAG_BASE)
 			{
-				[(NSMenuItem *)theItem setState:([[self view] displayTouchVideoSource] == ([theItem tag]-DISPLAY_VIDEO_SOURCE_TOUCH_TAG_BASE)) ? NSOnState : NSOffState];
+				[(NSMenuItem *)theItem setState:([[self view] displayTouchVideoSource] == ([theItem tag]-DISPLAY_VIDEO_SOURCE_TOUCH_TAG_BASE)) ? GUI_STATE_ON : GUI_STATE_OFF];
 			}
 			else
 			{
-				[(NSMenuItem *)theItem setState:([[self view] displayMainVideoSource]  == ([theItem tag]-DISPLAY_VIDEO_SOURCE_MAIN_TAG_BASE)) ? NSOnState : NSOffState];
+				[(NSMenuItem *)theItem setState:([[self view] displayMainVideoSource]  == ([theItem tag]-DISPLAY_VIDEO_SOURCE_MAIN_TAG_BASE)) ? GUI_STATE_ON : GUI_STATE_OFF];
 			}
 		}
 	}
@@ -1113,7 +1208,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] outputFilter] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] outputFilter] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 			enable = ([theItem tag] == OutputFilterTypeID_NearestNeighbor || [theItem tag] == OutputFilterTypeID_Bilinear) || [[self view] canUseShaderBasedFilters];
 		}
 	}
@@ -1121,7 +1216,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] sourceDeposterize]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] sourceDeposterize]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 		
 		enable = [[self view] canUseShaderBasedFilters];
@@ -1130,83 +1225,83 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] videoFiltersPreferGPU]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] videoFiltersPreferGPU]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(changeVideoPixelScaler:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] pixelScaler] == [theItem tag]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] pixelScaler] == [theItem tag]) ? GUI_STATE_ON : GUI_STATE_OFF];
 			
-			bool isSupportingCPU = false;
-			bool isSupportingShader = false;
-			OGLFilter::GetSupport([theItem tag], &isSupportingCPU, &isSupportingShader);
+			BOOL isSupportedOnCPU = false;
+			BOOL isSupportedOnShader = false;
+			[[self view] isPixelScalerSupportedByID:[theItem tag] cpu:isSupportedOnCPU shader:isSupportedOnShader];
 			
-			enable = isSupportingCPU || (isSupportingShader && [[self view] canUseShaderBasedFilters]);
+			enable = isSupportedOnCPU || isSupportedOnShader;
 		}
 	}
 	else if (theAction == @selector(toggleHUDVisibility:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDExecutionSpeed:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDExecutionSpeedVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDExecutionSpeedVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDVideoFPS:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDVideoFPSVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDVideoFPSVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDRender3DFPS:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDRender3DFPSVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDRender3DFPSVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDFrameIndex:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDFrameIndexVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDFrameIndexVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDLagFrameCount:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDLagFrameCountVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDLagFrameCountVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDCPULoadAverage:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDCPULoadAverageVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDCPULoadAverageVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDRealTimeClock:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDRealTimeClockVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDRealTimeClockVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleShowHUDInput:))
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([[self view] isHUDInputVisible]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([[self view] isHUDInputVisible]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 	}
 	else if (theAction == @selector(toggleStatusBar:))
@@ -1232,7 +1327,7 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	{
 		if ([(id)theItem isMemberOfClass:[NSMenuItem class]])
 		{
-			[(NSMenuItem *)theItem setState:([self isMinSizeNormal]) ? NSOnState : NSOffState];
+			[(NSMenuItem *)theItem setState:([self isMinSizeNormal]) ? GUI_STATE_ON : GUI_STATE_OFF];
 		}
 		
 		if ([self isFullScreen])
@@ -1255,61 +1350,57 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void)windowDidLoad
 {
-	NSRect newViewFrameRect = NSMakeRect(0.0f, (CGFloat)_statusBarHeight, (CGFloat)_localViewProps.clientWidth, (CGFloat)_localViewProps.clientHeight);
-	NSView<CocoaDisplayViewProtocol> *newView = (NSView<CocoaDisplayViewProtocol> *)[[[DisplayView alloc] initWithFrame:newViewFrameRect] autorelease];
-	[self setView:newView];
-	
 	// Set up the master window that is associated with this window controller.
+	// The masterWindow object always refers to the original window in its
+	// floating window form.
+	//
+	// For modern fullscreen, masterWindow and [self window] are always the same.
+	// For legacy fullscreen, [self window] could refer to the secondary window
+	// that is created especially for full screen.
+	//
+	// In other words, masterWindow should refer specifically to the original
+	// floating window, and [self window] should refer to the current associated
+	// window (whether it is the original or the secondary full screen window).
 	[self setMasterWindow:[self window]];
 	[masterWindow setTitle:(NSString *)[[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleName"]];
-	[[masterWindow contentView] addSubview:newView];
-	[masterWindow setInitialFirstResponder:newView];
-	[[emuControl windowList] addObject:self];
-	[emuControl updateAllWindowTitles];
 	
-	[newView setupLayer];
-	[newView setInputManager:[emuControl inputManager]];
-	
-	// Set up the scaling factor if this is a Retina window
-	float scaleFactor = 1.0f;
 #if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
-	if ([masterWindow respondsToSelector:@selector(backingScaleFactor)])
-	{
-		scaleFactor = [masterWindow backingScaleFactor];
-	}
-    
-	if (_canUseMavericksFullScreen)
+	if (_canUseModernFullScreen)
 	{
 		[masterWindow setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
 	}
+	
+	// Set up the scaling factor to distinguish between Retina and non-Retina windows.
+	if ([[self window] respondsToSelector:@selector(backingScaleFactor)])
+	{
+		ClientDisplayPresenter::CalculateViewPropertiesWithClientScalarOnly(_localViewProps, (double)[[self window] backingScaleFactor]);
+	}
 #endif
+	
+	[[emuControl windowList] addObject:self];
+	[emuControl updateAllWindowTitles];
 	
 	// Set up some custom UI elements.
 	[microphoneGainMenuItem setView:microphoneGainControlView];
 	[outputVolumeMenuItem setView:outputVolumeControlView];
 	
-	// Set up the video output thread.
-	CocoaDSDisplayVideo *newDisplayOutput = [[[CocoaDSDisplayVideo alloc] init] autorelease];
-	ClientDisplay3DView *cdv = [newView clientDisplayView];
+	// Second, we need to create the actual display view and attach it to the current window.
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[emuControl cdsGraphicsController] content];
 	
-	[newDisplayOutput setClientDisplay3DView:cdv];
+	NSRect newViewFrameRect = NSMakeRect(0.0f, (CGFloat)_statusBarHeight, (CGFloat)_localViewProps.viewportLogicalWidth, (CGFloat)_localViewProps.viewportLogicalHeight);
+	NSView<CocoaDisplayViewProtocol> *newView = (NSView<CocoaDisplayViewProtocol> *)[[[CocoaDisplayView alloc] initWithFrame:newViewFrameRect] autorelease];
+	[self setView:newView];
+	[[[self window] contentView] addSubview:newView];
+	[[self window] setInitialFirstResponder:newView];
 	
-	NSString *fontPath = [[NSBundle mainBundle] pathForResource:@"SourceSansPro-Bold" ofType:@"otf"];
-	cdv->Get3DPresenter()->SetHUDFontPath([fontPath cStringUsingEncoding:NSUTF8StringEncoding]);
+	[newView setupLayerWithViewProperties:_localViewProps
+					   graphicsController:graphicsController];
 	
-	if (scaleFactor != 1.0f)
-	{
-		[newDisplayOutput setScaleFactor:scaleFactor];
-	}
-	else
-	{
-		cdv->Get3DPresenter()->LoadHUDFont();
-	}
+	[newView setInputManager:[emuControl inputManager]];
 	
-	[newView setCdsVideoOutput:newDisplayOutput];
-	
-	// Add the video thread to the output list.
-	[emuControl addOutputToCore:newDisplayOutput];
+	[self setDisplayWindowByViewProperties:_localViewProps
+						   isMinSizeNormal:_isMinSizeNormal
+						isShowingStatusBar:(_statusBarHeight > 0)];
 	
 	// Setup default values per user preferences.
 	[self setupUserDefaults];
@@ -1317,7 +1408,9 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void)windowDidBecomeKey:(NSNotification *)notification
 {
-	if ([[[self view] cdsVideoOutput] currentDisplayID] == 0)
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	
+	if (dvo->GetDisplayViewID() == 0)
 	{
 		[self updateDisplayID];
 	}
@@ -1325,7 +1418,9 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void)windowDidBecomeMain:(NSNotification *)notification
 {
-	if ([[[self view] cdsVideoOutput] currentDisplayID] == 0)
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	
+	if (dvo->GetDisplayViewID() == 0)
 	{
 		[self updateDisplayID];
 	}
@@ -1349,14 +1444,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	const NSRect contentRect = [sender contentRectForFrameRect:frameRect];
 	
 	// Find the maximum scalar we can use for the display view, bounded by the content Rect.
-	double checkWidth = _localViewProps.normalWidth;
-	double checkHeight = _localViewProps.normalHeight;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, checkWidth, checkHeight);
 	const NSSize contentBounds = NSMakeSize(contentRect.size.width, contentRect.size.height - _statusBarHeight);
-	_localViewScale = ClientDisplayPresenter::GetMaxScalarWithinBounds(checkWidth, checkHeight, contentBounds.width, contentBounds.height);
+	_localScreenScale = ClientDisplayPresenter::GetMaxScalarWithinBounds(_localViewProps.screenUnscaledRotatedWidth, _localViewProps.screenUnscaledRotatedHeight, contentBounds.width, contentBounds.height);
 	
 	// Make a new content Rect with our max scalar, and convert it back to a frame Rect.
-	const NSRect finalContentRect = NSMakeRect(0.0f, 0.0f, checkWidth * _localViewScale, (checkHeight * _localViewScale) + _statusBarHeight);
+	const NSRect finalContentRect = NSMakeRect(0.0f, 0.0f, _localViewProps.screenUnscaledRotatedWidth * _localScreenScale, (_localViewProps.screenUnscaledRotatedHeight * _localScreenScale) + _statusBarHeight);
 	const NSRect finalFrameRect = [sender frameRectForContentRect:finalContentRect];
 	
 	// Set the final size based on our new frame Rect.
@@ -1365,15 +1457,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void)windowDidResize:(NSNotification *)notification
 {
-	if ([self isFullScreen])
-	{
-		return;
-	}
-	
 	NSRect newContentFrame = [[[self window] contentView] bounds];
 	newContentFrame.origin.y = _statusBarHeight;
 	newContentFrame.size.height -= _statusBarHeight;
 	[view setFrame:newContentFrame];
+	_localScreenScale = _localViewProps.screenScale;
 }
 
 - (NSRect)windowWillUseStandardFrame:(NSWindow *)window defaultFrame:(NSRect)newFrame
@@ -1404,14 +1492,11 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	const NSRect contentRect = [window contentRectForFrameRect:frameRect];
 	
 	// Find the maximum scalar we can use for the display view, bounded by the content Rect.
-	double checkWidth = _localViewProps.normalWidth;
-	double checkHeight = _localViewProps.normalHeight;
-	ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, _localViewProps.rotation, checkWidth, checkHeight);
 	const NSSize contentBounds = NSMakeSize(contentRect.size.width, contentRect.size.height - _statusBarHeight);
-	const double maxS = ClientDisplayPresenter::GetMaxScalarWithinBounds(checkWidth, checkHeight, contentBounds.width, contentBounds.height);
+	const double maxS = ClientDisplayPresenter::GetMaxScalarWithinBounds(_localViewProps.screenUnscaledRotatedWidth, _localViewProps.screenUnscaledRotatedHeight, contentBounds.width, contentBounds.height);
 	
 	// Make a new content Rect with our max scalar, and convert it back to a frame Rect.
-	const NSRect finalContentRect = NSMakeRect(0.0f, 0.0f, checkWidth * maxS, (checkHeight * maxS) + _statusBarHeight);
+	const NSRect finalContentRect = NSMakeRect(0.0f, 0.0f, _localViewProps.screenUnscaledRotatedWidth * maxS, (_localViewProps.screenUnscaledRotatedHeight * maxS) + _statusBarHeight);
 	NSRect finalFrameRect = [window frameRectForContentRect:finalContentRect];
 	
 	if (isZooming)
@@ -1442,7 +1527,8 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 
 - (void)windowWillClose:(NSNotification *)notification
 {
-	[emuControl removeOutputFromCore:[[self view] cdsVideoOutput]];
+	MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+	dvo->SetIdle(true);
 	
 	[[emuControl windowList] removeObject:self];
 	
@@ -1464,6 +1550,37 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 - (void)windowDidChangeScreen:(NSNotification *)notification
 {
 	[self updateDisplayID];
+	
+	// We also need to check if the window's backing scale factor changes, which can
+	// occur when moving the window from a normal display to a HiDPI display (in
+	// other words, from a non-Retina display to a Retina display), or vice versa.
+	// We must update the display presenter properties now so that HUD element
+	// locations and NDS touch points remain consistent for both Retina and non-Retina
+	// displays. This feature requires Mac OS X v10.7 Lion or later.
+	
+#if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
+	if ([[self window] respondsToSelector:@selector(backingScaleFactor)])
+	{
+		MacDisplayViewOutput *dvo = [[self view] displayViewOutput];
+		MacDisplayLayeredView *cdv = (MacDisplayLayeredView *)dvo->GetClientDisplayView();
+		
+		const double oldScaleFactor = _localViewProps.clientScale;
+		const double newScaleFactor = [[self window] backingScaleFactor];
+		
+		if (newScaleFactor != oldScaleFactor)
+		{
+			ClientDisplayPresenter::CalculateViewPropertiesWithClientScalarOnly(_localViewProps, newScaleFactor);
+			
+			CALayer<DisplayViewCALayer> *localLayer = cdv->GetCALayer();
+			if ([localLayer respondsToSelector:@selector(setContentsScale:)])
+			{
+				[localLayer setContentsScale:newScaleFactor];
+			}
+			
+			[[self view] updateLayerPresenterProperties:_localViewProps needFlush:YES];
+		}
+	}
+#endif
 }
 
 #if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
@@ -1493,23 +1610,49 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	_masterWindowFrame = [masterWindow frame];
 	_masterStatusBarState = [self isShowingStatusBar];
 	[self setIsShowingStatusBar:NO];
-}
-
-- (void)windowDidEnterFullScreen:(NSNotification *)notification
-{
+	
+	// Add the screen that this window is on to the assigned screens list.
 	NSScreen *targetScreen = [masterWindow screen];
 	[self setAssignedScreen:targetScreen];
 	_screenMap[targetScreen] = self;
 }
 
+- (void)windowDidEnterFullScreen:(NSNotification *)notification
+{
+	// Always ensure that the view matches the window size when the window finishes entering full screen.
+	[view setFrame:[[[self window] contentView] bounds]];
+	_localScreenScale = _localViewProps.screenScale;
+}
+
 - (void)windowWillExitFullScreen:(NSNotification *)notification
 {
+	[self setIsShowingStatusBar:_masterStatusBarState];
+	
+	// Remove the screen that this window is on from the assigned screens list.
 	_screenMap.erase([self assignedScreen]);
 	[self setAssignedScreen:nil];
-	[self setIsShowingStatusBar:_masterStatusBarState];
 }
 
 #endif
+
+- (void) speedToggleToolbarItemUpdate:(NSToolbarItem *)theItem title:(NSString *)itemTitle tag:(NSInteger)itemTag icon:(NSImage *)itemImage
+{
+	CocoaDSCore *cdsCore = (CocoaDSCore *)[[emuControl cdsCoreController] content];
+	NSInteger speedScalar = (NSInteger)(([cdsCore speedScalar] * 100.0) + 0.5);
+	
+	if (speedScalar == itemTag)
+	{
+		[theItem setLabel:NSSTRING_TITLE_SPEED_1X];
+		[theItem setTag:100];
+		[theItem setImage:[emuControl iconSpeed1x]];
+	}
+	else
+	{
+		[theItem setLabel:itemTitle];
+		[theItem setTag:itemTag];
+		[theItem setImage:itemImage];
+	}
+}
 
 - (BOOL)validateToolbarItem:(NSToolbarItem *)theItem
 {
@@ -1554,21 +1697,90 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 			enable = NO;
 		}
 	}
-	else if (theAction == @selector(changeCoreSpeed:))
+	else if (theAction == @selector(toggleCoreSpeed2x:))
 	{
-		NSInteger speedScalar = (NSInteger)([cdsCore speedScalar] * 100.0);
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_2X tag:200 icon:[emuControl iconSpeed2x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed3x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_3X tag:300 icon:[emuControl iconSpeed3x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed4x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_4X tag:400 icon:[emuControl iconSpeed4x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed5x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_5X tag:500 icon:[emuControl iconSpeed5x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed6x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_6X tag:600 icon:[emuControl iconSpeed6x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed7x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_7X tag:700 icon:[emuControl iconSpeed7x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed8x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_8X tag:800 icon:[emuControl iconSpeed8x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed9x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_9X tag:900 icon:[emuControl iconSpeed9x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed10x:))
+	{
+		[self speedToggleToolbarItemUpdate:theItem title:NSSTRING_TITLE_SPEED_10X tag:1000 icon:[emuControl iconSpeed10x]];
+	}
+	else if (theAction == @selector(toggleCoreSpeed24681x:))
+	{
+		NSInteger speedScalar = (NSInteger)(([cdsCore speedScalar] * 100.0) + 0.5);
 		
-		if (speedScalar != (NSInteger)(SPEED_SCALAR_NORMAL * 100.0))
+		switch (speedScalar)
 		{
-			[theItem setLabel:NSSTRING_TITLE_SPEED_1X];
-			[theItem setTag:100];
-			[theItem setImage:[emuControl iconSpeedNormal]];
+			case 100:
+				[theItem setLabel:NSSTRING_TITLE_SPEED_2X];
+				[theItem setTag:200];
+				[theItem setImage:[emuControl iconSpeed2x]];
+				break;
+				
+			case 200:
+				[theItem setLabel:NSSTRING_TITLE_SPEED_4X];
+				[theItem setTag:400];
+				[theItem setImage:[emuControl iconSpeed4x]];
+				break;
+				
+			case 400:
+				[theItem setLabel:NSSTRING_TITLE_SPEED_6X];
+				[theItem setTag:600];
+				[theItem setImage:[emuControl iconSpeed6x]];
+				break;
+				
+			case 600:
+				[theItem setLabel:NSSTRING_TITLE_SPEED_8X];
+				[theItem setTag:800];
+				[theItem setImage:[emuControl iconSpeed8x]];
+				break;
+				
+			default:
+				[theItem setLabel:NSSTRING_TITLE_SPEED_1X];
+				[theItem setTag:100];
+				[theItem setImage:[emuControl iconSpeed1x]];
+				break;
+		}
+	}
+	else if (theAction == @selector(toggleSpeedLimiter:))
+	{
+		if ([cdsCore isSpeedLimitEnabled])
+		{
+			[theItem setLabel:NSSTRING_TITLE_TOOLBAR_DISABLE_SPEED_LIMITER];
+			[theItem setImage:[emuControl iconSpeedLimiterDisable]];
 		}
 		else
 		{
-			[theItem setLabel:NSSTRING_TITLE_SPEED_2X];
-			[theItem setTag:200];
-			[theItem setImage:[emuControl iconSpeedDouble]];
+			[theItem setLabel:NSSTRING_TITLE_TOOLBAR_ENABLE_SPEED_LIMITER];
+			[theItem setImage:[emuControl iconSpeedLimiterEnable]];
 		}
 	}
 	else if (theAction == @selector(openRom:))
@@ -1591,797 +1803,6 @@ static std::unordered_map<NSScreen *, DisplayWindowController *> _screenMap; // 
 	}
 	
 	return enable;
-}
-
-@end
-
-#pragma mark -
-@implementation DisplayView
-
-@synthesize inputManager;
-@synthesize cdsVideoOutput;
-@dynamic clientDisplayView;
-@dynamic canUseShaderBasedFilters;
-@dynamic allowViewUpdates;
-@dynamic isHUDVisible;
-@dynamic isHUDExecutionSpeedVisible;
-@dynamic isHUDVideoFPSVisible;
-@dynamic isHUDRender3DFPSVisible;
-@dynamic isHUDFrameIndexVisible;
-@dynamic isHUDLagFrameCountVisible;
-@dynamic isHUDCPULoadAverageVisible;
-@dynamic isHUDRealTimeClockVisible;
-@dynamic isHUDInputVisible;
-@dynamic hudColorExecutionSpeed;
-@dynamic hudColorVideoFPS;
-@dynamic hudColorRender3DFPS;
-@dynamic hudColorFrameIndex;
-@dynamic hudColorLagFrameCount;
-@dynamic hudColorCPULoadAverage;
-@dynamic hudColorRTC;
-@dynamic hudColorInputPendingAndApplied;
-@dynamic hudColorInputAppliedOnly;
-@dynamic hudColorInputPendingOnly;
-@dynamic displayMainVideoSource;
-@dynamic displayTouchVideoSource;
-@dynamic useVerticalSync;
-@dynamic videoFiltersPreferGPU;
-@dynamic sourceDeposterize;
-@dynamic outputFilter;
-@dynamic pixelScaler;
-
-- (id)initWithFrame:(NSRect)frameRect
-{
-	self = [super initWithFrame:frameRect];
-	if (self == nil)
-	{
-		return self;
-	}
-	
-	inputManager = nil;
-	cdsVideoOutput = nil;
-	localLayer = nil;
-	localOGLContext = nil;
-	
-	return self;
-}
-
-- (void)dealloc
-{
-	[self setInputManager:nil];
-	[self setCdsVideoOutput:nil];
-	[self setLayer:nil];
-	
-	if (localOGLContext != nil)
-	{
-		[localOGLContext clearDrawable];
-		[localOGLContext release];
-	}
-	
-	[localLayer release];
-	
-	[super dealloc];
-}
-
-#pragma mark Class Methods
-
-- (BOOL) handleKeyPress:(NSEvent *)theEvent keyPressed:(BOOL)keyPressed
-{
-	BOOL isHandled = NO;
-	DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-	
-	MacInputDevicePropertiesEncoder *inputEncoder = [inputManager inputEncoder];
-	const ClientInputDeviceProperties inputProperty = inputEncoder->EncodeKeyboardInput((int32_t)[theEvent keyCode], (keyPressed) ? true : false);
-	
-	if (keyPressed && [theEvent window] != nil)
-	{
-		NSString *newStatusText = [NSString stringWithFormat:@"%s:%s", inputProperty.deviceName, inputProperty.elementName];
-		[[windowController emuControl] setStatusText:newStatusText];
-	}
-	
-	isHandled = [inputManager dispatchCommandUsingInputProperties:&inputProperty];
-	return isHandled;
-}
-
-- (BOOL) handleMouseButton:(NSEvent *)theEvent buttonPressed:(BOOL)buttonPressed
-{
-	BOOL isHandled = NO;
-	DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-	MacDisplayLayeredView *cdv = [localLayer clientDisplayView];
-	const ClientDisplayMode displayMode = cdv->Get3DPresenter()->GetMode();
-	
-	// Convert the clicked location from window coordinates, to view coordinates,
-	// and finally to DS touchscreen coordinates.
-	const int32_t buttonNumber = (int32_t)[theEvent buttonNumber];
-	uint8_t x = 0;
-	uint8_t y = 0;
-	
-	if (displayMode != ClientDisplayMode_Main)
-	{
-		const ClientDisplayPresenterProperties &props = cdv->Get3DPresenter()->GetPresenterProperties();
-		const double scaleFactor = cdv->Get3DPresenter()->GetScaleFactor();
-		const NSEventType eventType = [theEvent type];
-		const bool isInitialMouseDown = (eventType == NSLeftMouseDown) || (eventType == NSRightMouseDown) || (eventType == NSOtherMouseDown);
-		
-		// Convert the clicked location from window coordinates, to view coordinates, and finally to NDS touchscreen coordinates.
-		const NSPoint clientLoc = [self convertPoint:[theEvent locationInWindow] fromView:nil];
-		
-		cdv->GetNDSPoint(props,
-						 props.clientWidth / scaleFactor, props.clientHeight / scaleFactor,
-						 (int)buttonNumber, isInitialMouseDown, clientLoc.x, clientLoc.y, x, y);
-	}
-	
-	MacInputDevicePropertiesEncoder *inputEncoder = [inputManager inputEncoder];
-	const ClientInputDeviceProperties inputProperty = inputEncoder->EncodeMouseInput(buttonNumber, (float)x, (float)y, (buttonPressed) ? true : false);
-	
-	if (buttonPressed && [theEvent window] != nil)
-	{
-		NSString *newStatusText = (displayMode == ClientDisplayMode_Main) ? [NSString stringWithFormat:@"%s:%s", inputProperty.deviceName, inputProperty.elementName] : [NSString stringWithFormat:@"%s:%s X:%i Y:%i", inputProperty.deviceName, inputProperty.elementName, (int)inputProperty.intCoordX, (int)inputProperty.intCoordY];
-		[[windowController emuControl] setStatusText:newStatusText];
-	}
-	
-	isHandled = [inputManager dispatchCommandUsingInputProperties:&inputProperty];
-	return isHandled;
-}
-
-#pragma mark CocoaDisplayView Protocol
-
-- (MacDisplayLayeredView *) clientDisplayView
-{
-	return [localLayer clientDisplayView];
-}
-
-- (BOOL) canUseShaderBasedFilters
-{
-	return [[self cdsVideoOutput] canFilterOnGPU];
-}
-
-- (BOOL) allowViewUpdates
-{
-	return ([self clientDisplayView]->GetAllowViewUpdates()) ? YES : NO;
-}
-
-- (void) setAllowViewUpdates:(BOOL)allowUpdates
-{
-	[self clientDisplayView]->SetAllowViewUpdates((allowUpdates) ? true : false);
-}
-
-- (void) setIsHUDVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDVisible:theState];
-}
-
-- (BOOL) isHUDVisible
-{
-	return [[self cdsVideoOutput] isHUDVisible];
-}
-
-- (void) setIsHUDExecutionSpeedVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDExecutionSpeedVisible:theState];
-}
-
-- (BOOL) isHUDExecutionSpeedVisible
-{
-	return [[self cdsVideoOutput] isHUDExecutionSpeedVisible];
-}
-
-- (void) setIsHUDVideoFPSVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDVideoFPSVisible:theState];
-}
-
-- (BOOL) isHUDVideoFPSVisible
-{
-	return [[self cdsVideoOutput] isHUDVideoFPSVisible];
-}
-
-- (void) setIsHUDRender3DFPSVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDRender3DFPSVisible:theState];
-}
-
-- (BOOL) isHUDRender3DFPSVisible
-{
-	return [[self cdsVideoOutput] isHUDRender3DFPSVisible];
-}
-
-- (void) setIsHUDFrameIndexVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDFrameIndexVisible:theState];
-}
-
-- (BOOL) isHUDFrameIndexVisible
-{
-	return [[self cdsVideoOutput] isHUDFrameIndexVisible];
-}
-
-- (void) setIsHUDLagFrameCountVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDLagFrameCountVisible:theState];
-}
-
-- (BOOL) isHUDLagFrameCountVisible
-{
-	return [[self cdsVideoOutput] isHUDLagFrameCountVisible];
-}
-
-- (void) setIsHUDCPULoadAverageVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDCPULoadAverageVisible:theState];
-}
-
-- (BOOL) isHUDCPULoadAverageVisible
-{
-	return [[self cdsVideoOutput] isHUDCPULoadAverageVisible];
-}
-
-- (void) setIsHUDRealTimeClockVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDRealTimeClockVisible:theState];
-}
-
-- (BOOL) isHUDRealTimeClockVisible
-{
-	return [[self cdsVideoOutput] isHUDRealTimeClockVisible];
-}
-
-- (void) setIsHUDInputVisible:(BOOL)theState
-{
-	[[self cdsVideoOutput] setIsHUDInputVisible:theState];
-}
-
-- (BOOL) isHUDInputVisible
-{
-	return [[self cdsVideoOutput] isHUDInputVisible];
-}
-
-- (void) setHudColorExecutionSpeed:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorExecutionSpeed:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorExecutionSpeed
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorExecutionSpeed]];
-}
-
-- (void) setHudColorVideoFPS:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorVideoFPS:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorVideoFPS
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorVideoFPS]];
-}
-
-- (void) setHudColorRender3DFPS:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorRender3DFPS:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorRender3DFPS
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorRender3DFPS]];
-}
-
-- (void) setHudColorFrameIndex:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorFrameIndex:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorFrameIndex
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorFrameIndex]];
-}
-
-- (void) setHudColorLagFrameCount:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorLagFrameCount:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorLagFrameCount
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorLagFrameCount]];
-}
-
-- (void) setHudColorCPULoadAverage:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorCPULoadAverage:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorCPULoadAverage
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorCPULoadAverage]];
-}
-
-- (void) setHudColorRTC:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorRTC:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorRTC
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorRTC]];
-}
-
-- (void) setHudColorInputPendingAndApplied:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorInputPendingAndApplied:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorInputPendingAndApplied
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorInputPendingAndApplied]];
-}
-
-- (void) setHudColorInputAppliedOnly:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorInputAppliedOnly:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorInputAppliedOnly
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorInputAppliedOnly]];
-}
-
-- (void) setHudColorInputPendingOnly:(NSColor *)theColor
-{
-	[[self cdsVideoOutput] setHudColorInputPendingOnly:[CocoaDSUtil RGBA8888FromNSColor:theColor]];
-}
-
-- (NSColor *) hudColorInputPendingOnly
-{
-	return [CocoaDSUtil NSColorFromRGBA8888:[[self cdsVideoOutput] hudColorInputPendingOnly]];
-}
-
-- (void) setDisplayMainVideoSource:(NSInteger)displaySourceID
-{
-	[[self cdsVideoOutput] setDisplayMainVideoSource:displaySourceID];
-	[[self cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
-}
-
-- (NSInteger) displayMainVideoSource
-{
-	return [[self cdsVideoOutput] displayMainVideoSource];
-}
-
-- (void) setDisplayTouchVideoSource:(NSInteger)displaySourceID
-{
-	[[self cdsVideoOutput] setDisplayTouchVideoSource:displaySourceID];
-	[[self cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
-}
-
-- (NSInteger) displayTouchVideoSource
-{
-	return [[self cdsVideoOutput] displayTouchVideoSource];
-}
-
-- (void) setUseVerticalSync:(BOOL)theState
-{
-	[[self cdsVideoOutput] setUseVerticalSync:theState];
-}
-
-- (BOOL) useVerticalSync
-{
-	return [[self cdsVideoOutput] useVerticalSync];
-}
-
-- (void) setVideoFiltersPreferGPU:(BOOL)theState
-{
-	const BOOL oldState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	[[self cdsVideoOutput] setVideoFiltersPreferGPU:theState];
-	const BOOL newState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	
-	if (oldState != newState)
-	{
-		DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-		CocoaDSCore *cdsCore = (CocoaDSCore *)[[[windowController emuControl] cdsCoreController] content];
-		CocoaDSGPU *cdsGPU = [cdsCore cdsGPU];
-		MacClientSharedObject *macSharedData = [cdsGPU sharedData];
-		
-		if (newState)
-		{
-			[macSharedData incrementViewsUsingDirectToCPUFiltering];
-		}
-		else
-		{
-			[macSharedData decrementViewsUsingDirectToCPUFiltering];
-		}
-		
-		[[self cdsVideoOutput] signalMessage:MESSAGE_RELOAD_REPROCESS_REDRAW];
-	}
-}
-
-- (BOOL) videoFiltersPreferGPU
-{
-	return [[self cdsVideoOutput] videoFiltersPreferGPU];
-}
-
-- (void) setSourceDeposterize:(BOOL)theState
-{
-	const BOOL oldState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	[[self cdsVideoOutput] setSourceDeposterize:theState];
-	const BOOL newState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	
-	if (oldState != newState)
-	{
-		DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-		CocoaDSCore *cdsCore = (CocoaDSCore *)[[[windowController emuControl] cdsCoreController] content];
-		CocoaDSGPU *cdsGPU = [cdsCore cdsGPU];
-		MacClientSharedObject *macSharedData = [cdsGPU sharedData];
-		
-		if (newState)
-		{
-			[macSharedData incrementViewsUsingDirectToCPUFiltering];
-		}
-		else
-		{
-			[macSharedData decrementViewsUsingDirectToCPUFiltering];
-		}
-	}
-	
-	[[self cdsVideoOutput] signalMessage:MESSAGE_REPROCESS_AND_REDRAW];
-}
-
-- (BOOL) sourceDeposterize
-{
-	return [[self cdsVideoOutput] sourceDeposterize];
-}
-
-- (void) setOutputFilter:(NSInteger)filterID
-{
-	[[self cdsVideoOutput] setOutputFilter:filterID];
-	[[self cdsVideoOutput] signalMessage:MESSAGE_REDRAW_VIEW];
-}
-
-- (NSInteger) outputFilter
-{
-	return [[self cdsVideoOutput] outputFilter];
-}
-
-- (void) setPixelScaler:(NSInteger)filterID
-{
-	const BOOL oldState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	[[self cdsVideoOutput] setPixelScaler:filterID];
-	const BOOL newState = ( ![[self cdsVideoOutput] willFilterOnGPU] && ![[self cdsVideoOutput] sourceDeposterize] && ([[self cdsVideoOutput] pixelScaler] != VideoFilterTypeID_None) );
-	
-	if (oldState != newState)
-	{
-		DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-		CocoaDSCore *cdsCore = (CocoaDSCore *)[[[windowController emuControl] cdsCoreController] content];
-		CocoaDSGPU *cdsGPU = [cdsCore cdsGPU];
-		MacClientSharedObject *macSharedData = [cdsGPU sharedData];
-		
-		if (newState)
-		{
-			[macSharedData incrementViewsUsingDirectToCPUFiltering];
-		}
-		else
-		{
-			[macSharedData decrementViewsUsingDirectToCPUFiltering];
-		}
-	}
-	
-	[[self cdsVideoOutput] signalMessage:MESSAGE_REPROCESS_AND_REDRAW];
-}
-
-- (NSInteger) pixelScaler
-{
-	return [[self cdsVideoOutput] pixelScaler];
-}
-
-- (void) setupLayer
-{
-	DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-	CocoaDSCore *cdsCore = (CocoaDSCore *)[[[windowController emuControl] cdsCoreController] content];
-	CocoaDSGPU *cdsGPU = [cdsCore cdsGPU];
-	MacClientSharedObject *macSharedData = [cdsGPU sharedData];
-	BOOL isMetalLayer = NO;
-	
-#ifdef ENABLE_APPLE_METAL
-	if ((macSharedData != nil) && [macSharedData isKindOfClass:[MetalDisplayViewSharedData class]])
-	{
-		if ([(MetalDisplayViewSharedData *)macSharedData device] != nil)
-		{
-			MacMetalDisplayView *macMTLCDV = new MacMetalDisplayView(macSharedData);
-			macMTLCDV->Init();
-			
-			localLayer = macMTLCDV->GetCALayer();
-			isMetalLayer = YES;
-		}
-	}
-	else
-#endif
-	{
-		MacOGLDisplayView *macOGLCDV = new MacOGLDisplayView(macSharedData);
-		macOGLCDV->Init();
-		
-		localLayer = macOGLCDV->GetCALayer();
-		
-		// For macOS 10.8 Mountain Lion and later, we can use the CAOpenGLLayer directly. But for
-		// earlier versions of macOS, using the CALayer directly will cause too many strange issues,
-		// so we'll just keep using the old-school NSOpenGLContext for these older macOS versions.
-		if (IsOSXVersionSupported(10, 8, 0))
-		{
-			macOGLCDV->SetRenderToCALayer(true);
-		}
-		else
-		{
-#if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
-			if ([self respondsToSelector:@selector(setWantsBestResolutionOpenGLSurface:)])
-			{
-				[self setWantsBestResolutionOpenGLSurface:YES];
-			}
-#endif
-			localOGLContext = ((MacOGLDisplayPresenter *)macOGLCDV->Get3DPresenter())->GetNSContext();
-			[localOGLContext retain];
-		}
-	}
-	
-	MacDisplayLayeredView *cdv = [localLayer clientDisplayView];
-	cdv->Get3DPresenter()->UpdateLayout();
-	
-	if (localOGLContext != nil)
-	{
-		// If localOGLContext isn't nil, then we will not assign the local layer
-		// directly to the view, since the OpenGL context will already be what
-		// is assigned.
-		cdv->FlushAndFinalizeImmediate();
-		return;
-	}
-	
-#if defined(MAC_OS_X_VERSION_10_6) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_6)
-	if ([self respondsToSelector:@selector(setLayerContentsRedrawPolicy:)])
-	{
-		[self setLayerContentsRedrawPolicy:NSViewLayerContentsRedrawNever];
-	}
-#endif
-	
-	[self setLayer:localLayer];
-	[self setWantsLayer:YES];
-	
-	if (cdv->GetRenderToCALayer())
-	{
-		[localLayer setNeedsDisplay];
-	}
-	else
-	{
-		cdv->FlushAndFinalizeImmediate();
-	}
-}
-
-#pragma mark InputHIDManagerTarget Protocol
-- (BOOL) handleHIDQueue:(IOHIDQueueRef)hidQueue hidManager:(InputHIDManager *)hidManager
-{
-	BOOL isHandled = NO;
-	DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-	
-	MacInputDevicePropertiesEncoder *inputEncoder = [[hidManager inputManager] inputEncoder];
-	ClientInputDevicePropertiesList inputPropertyList = inputEncoder->EncodeHIDQueue(hidQueue, [hidManager inputManager], false);
-	NSString *newStatusText = nil;
-	
-	const size_t inputCount = inputPropertyList.size();
-	
-	for (size_t i = 0; i < inputCount; i++)
-	{
-		const ClientInputDeviceProperties &inputProperty = inputPropertyList[i];
-		
-		if (inputProperty.isAnalog)
-		{
-			newStatusText = [NSString stringWithFormat:@"%s:%s (%1.2f)", inputProperty.deviceName, inputProperty.elementName, inputProperty.scalar];
-			break;
-		}
-		else if (inputProperty.state == ClientInputDeviceState_On)
-		{
-			newStatusText = [NSString stringWithFormat:@"%s:%s", inputProperty.deviceName, inputProperty.elementName];
-			break;
-		}
-	}
-	
-	if (newStatusText != nil)
-	{
-		[[windowController emuControl] setStatusText:newStatusText];
-	}
-	
-	CommandAttributesList cmdList = [inputManager generateCommandListUsingInputList:&inputPropertyList];
-	if (cmdList.empty())
-	{
-		return isHandled;
-	}
-	
-	[inputManager dispatchCommandList:&cmdList];
-	
-	isHandled = YES;
-	return isHandled;
-}
-
-#pragma mark NSView Methods
-
-- (void)lockFocus
-{
-	[super lockFocus];
-	
-	if ( (localOGLContext != nil) && ([localOGLContext view] != self) )
-	{
-		[localOGLContext setView:self];
-	}
-}
-
-- (BOOL)isOpaque
-{
-	return YES;
-}
-
-- (BOOL)wantsDefaultClipping
-{
-	return NO;
-}
-
-- (BOOL)wantsUpdateLayer
-{
-	return YES;
-}
-
-- (void)updateLayer
-{
-	[self clientDisplayView]->FlushAndFinalizeImmediate();
-}
-
-- (void)drawRect:(NSRect)dirtyRect
-{
-	[self clientDisplayView]->FlushAndFinalizeImmediate();
-}
-
-- (void)setFrame:(NSRect)rect
-{
-	NSRect oldFrame = [self frame];
-	[super setFrame:rect];
-	
-	if (rect.size.width != oldFrame.size.width || rect.size.height != oldFrame.size.height)
-	{
-		DisplayWindowController *windowController = (DisplayWindowController *)[[self window] delegate];
-		ClientDisplayPresenterProperties &props = [windowController localViewProperties];
-		NSRect newViewportRect = rect;
-		
-#if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
-		if ([self respondsToSelector:@selector(convertRectToBacking:)])
-		{
-			newViewportRect = [self convertRectToBacking:rect];
-		}
-#endif
-		
-		// Calculate the view scale for the given client size.
-		double checkWidth = props.normalWidth;
-		double checkHeight = props.normalHeight;
-		ClientDisplayPresenter::ConvertNormalToTransformedBounds(1.0, props.rotation, checkWidth, checkHeight);
-		
-		props.clientWidth = newViewportRect.size.width;
-		props.clientHeight = newViewportRect.size.height;
-		props.viewScale = ClientDisplayPresenter::GetMaxScalarWithinBounds(checkWidth, checkHeight, props.clientWidth, props.clientHeight);
-		
-		if (localOGLContext != nil)
-		{
-			[localOGLContext update];
-		}
-		else if ([localLayer isKindOfClass:[CAOpenGLLayer class]])
-		{
-			[localLayer setBounds:CGRectMake(0.0f, 0.0f, props.clientWidth, props.clientHeight)];
-		}
-#ifdef ENABLE_APPLE_METAL
-		else if ([localLayer isKindOfClass:[CAMetalLayer class]])
-		{
-			[(CAMetalLayer *)localLayer setDrawableSize:CGSizeMake(props.clientWidth, props.clientHeight)];
-		}
-#endif
-		
-		[[self cdsVideoOutput] commitPresenterProperties:props];
-	}
-}
-
-#pragma mark NSResponder Methods
-
-- (void)keyDown:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleKeyPress:theEvent keyPressed:YES];
-	if (!isHandled)
-	{
-		[super keyDown:theEvent];
-	}
-}
-
-- (void)keyUp:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleKeyPress:theEvent keyPressed:NO];
-	if (!isHandled)
-	{
-		[super keyUp:theEvent];
-	}
-}
-
-- (void)mouseDown:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:YES];
-	if (!isHandled)
-	{
-		[super mouseDown:theEvent];
-	}
-}
-
-- (void)mouseDragged:(NSEvent *)theEvent
-{
-	[self mouseDown:theEvent];
-}
-
-- (void)mouseUp:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:NO];
-	if (!isHandled)
-	{
-		[super mouseUp:theEvent];
-	}
-}
-
-- (void)rightMouseDown:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:YES];
-	if (!isHandled)
-	{
-		[super rightMouseDown:theEvent];
-	}
-}
-
-- (void)rightMouseDragged:(NSEvent *)theEvent
-{
-	[self rightMouseDown:theEvent];
-}
-
-- (void)rightMouseUp:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:NO];
-	if (!isHandled)
-	{
-		[super rightMouseUp:theEvent];
-	}
-}
-
-- (void)otherMouseDown:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:YES];
-	if (!isHandled)
-	{
-		[super otherMouseDown:theEvent];
-	}
-}
-
-- (void)otherMouseDragged:(NSEvent *)theEvent
-{
-	[self otherMouseDown:theEvent];
-}
-
-- (void)otherMouseUp:(NSEvent *)theEvent
-{
-	BOOL isHandled = [self handleMouseButton:theEvent buttonPressed:NO];
-	if (!isHandled)
-	{
-		[super otherMouseUp:theEvent];
-	}
-}
-
-- (BOOL)acceptsFirstResponder
-{
-	return YES;
-}
-
-- (BOOL)becomeFirstResponder
-{
-	return YES;
-}
-
-- (BOOL)resignFirstResponder
-{
-	return YES;
 }
 
 @end

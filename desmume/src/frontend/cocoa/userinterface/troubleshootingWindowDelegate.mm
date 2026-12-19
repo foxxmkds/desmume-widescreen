@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2012-2018 DeSmuME team
+	Copyright (C) 2012-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -17,13 +17,16 @@
 
 #import "troubleshootingWindowDelegate.h"
 #import "EmuControllerDelegate.h"
+#import "CocoaAudioController.h"
+#import "CocoaGraphicsController.h"
 
-#import "cocoa_util.h"
+#include "../../../render3D.h"
+
+#import "../cocoa_util.h"
 #import "cocoa_globals.h"
 #import "cocoa_cheat.h"
 #import "cocoa_core.h"
 #import "cocoa_GPU.h"
-#import "cocoa_output.h"
 
 @implementation TroubleshootingWindowDelegate
 
@@ -71,18 +74,13 @@
 {
 	static NSString *unspecifiedStr = @"Unspecified"; // Do not expose localized version for this NSString -- we want this to be in English
 	EmuControllerDelegate *emuControl = (EmuControllerDelegate *)[emuControlController content];
+	CocoaGraphicsController *graphicsController = (CocoaGraphicsController *)[[emuControl cdsGraphicsController] content];
 	CocoaDSCore *cdsCore = (CocoaDSCore *)[cdsCoreController content];
 	
 	// Force end of editing of any text fields.
 	[window makeFirstResponder:nil];
 	
 	// Set final form text.
-#ifdef PUBLIC_RELEASE
-	NSString *appVersionStr = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"];
-#else
-	NSString *appVersionStr = [[CocoaDSUtil appInternalVersionString] stringByAppendingString:[CocoaDSUtil appCompilerDetailString]];
-#endif
-	
 	NSString *romNameStr = (NSString *)[bindings valueForKey:@"romName"];
 	if (romNameStr == nil)
 	{
@@ -95,13 +93,13 @@
 		romSerialStr = unspecifiedStr;
 	}
 	
-	NSString *finalFormTextStr = @"App Version: ";
-	finalFormTextStr = [finalFormTextStr stringByAppendingString:appVersionStr];
+	NSString *finalFormTextStr = @"[ BEGIN DESMUME TROUBLESHOOTING INFORMATION ]\n";
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nApp Version: "] stringByAppendingString:[[CocoaDSUtil appInternalVersionString] stringByAppendingString:[CocoaDSUtil appCompilerDetailString]]];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nOperating System: "] stringByAppendingString:[CocoaDSUtil operatingSystemString]];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nModel Identifier: "] stringByAppendingString:[CocoaDSUtil modelIdentifierString]];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nROM Name: "] stringByAppendingString:romNameStr];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nROM Serial: "] stringByAppendingString:romSerialStr];
-	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n-----------------------------------"];
+	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n"];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nEmulation Speed: "] stringByAppendingString:([cdsCore isSpeedLimitEnabled] ? [NSString stringWithFormat:@"%1.2fx", [emuControl lastSetSpeedScalar]] : @"Unlimited")];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAuto Frame Skip: "] stringByAppendingString:([cdsCore isFrameSkipEnabled] ? @"YES" : @"NO")];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nSLOT-1 Device Type: "] stringByAppendingString:[cdsCore slot1DeviceTypeString]];
@@ -112,29 +110,36 @@
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nUse Game-Specific Hacks: "] stringByAppendingString:([cdsCore emuFlagUseGameSpecificHacks] ? @"YES" : @"NO")];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nExternal BIOS: "] stringByAppendingString:([cdsCore emuFlagUseExternalBios] ? @"YES" : @"NO")];
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nExternal Firmware: "] stringByAppendingString:([cdsCore emuFlagUseExternalFirmware] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nGPU - Scaling Factor: "] stringByAppendingString:[NSString stringWithFormat:@"%ldx", (unsigned long)[[cdsCore cdsGPU] gpuScale]]];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nGPU - Color Depth: "] stringByAppendingString:[NSString stringWithFormat:@"%@", ([[cdsCore cdsGPU] gpuColorFormat] == NDSColorFormat_BGR555_Rev) ? @"15-bit" : (([[cdsCore cdsGPU] gpuColorFormat] == NDSColorFormat_BGR666_Rev) ? @"18-bit" : @"24-bit")]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nGPU - Scaling Factor: "] stringByAppendingString:[NSString stringWithFormat:@"%ldx", (unsigned long)[graphicsController gpuScale]]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nGPU - Color Depth: "] stringByAppendingString:[NSString stringWithFormat:@"%@", ([graphicsController gpuColorFormat] == NDSColorFormat_BGR555_Rev) ? @"15-bit" : (([graphicsController gpuColorFormat] == NDSColorFormat_BGR666_Rev) ? @"18-bit" : @"24-bit")]];
 	
-	NSString *render3DEngineDetails = [[cdsCore cdsGPU] render3DRenderingEngineString];
-	switch ([[cdsCore cdsGPU] render3DRenderingEngine])
+	NSString *render3DEngineDetails = [graphicsController engine3DClientNameApplied];
+	switch ([graphicsController engine3DInternalIDApplied])
 	{
-		case CORE3DLIST_NULL:
+		case RENDERID_NULL:
 			break;
 			
-		case CORE3DLIST_SWRASTERIZE:
+		case RENDERID_SOFTRASTERIZER:
 			render3DEngineDetails = [NSString stringWithFormat:@"%@ (HighResColor=%@, LineHack=%@, FragmentSamplingHack=%@, ThreadCount=%@)",
-									 [[cdsCore cdsGPU] render3DRenderingEngineString],
-									 ([[cdsCore cdsGPU] render3DHighPrecisionColorInterpolation] ? @"YES" : @"NO"),
-									 ([[cdsCore cdsGPU] render3DLineHack] ? @"YES" : @"NO"),
-									 ([[cdsCore cdsGPU] render3DFragmentSamplingHack] ? @"YES" : @"NO"),
-									 ([[cdsCore cdsGPU] render3DThreads] == 0 ? @"Automatic" : [NSString stringWithFormat:@"%ld", (unsigned long)[[cdsCore cdsGPU] render3DThreads]])];
+									 [graphicsController engine3DClientNameApplied],
+									 ([graphicsController highPrecisionColorInterpolationEnable] ? @"YES" : @"NO"),
+									 ([graphicsController fragmentSamplingHackEnable] ? @"YES" : @"NO"),
+									 ([graphicsController lineHackEnable] ? @"YES" : @"NO"),
+									 ([graphicsController render3DThreads] == 0 ? @"Automatic" : [NSString stringWithFormat:@"%ld", (unsigned long)[graphicsController render3DThreads]])];
 			break;
 			
-		case CORE3DLIST_OPENGL:
-			render3DEngineDetails = [NSString stringWithFormat:@"%@ (MSAA=%@, SmoothTextures=%@)",
-									 [[cdsCore cdsGPU] render3DRenderingEngineString],
-									 ([[cdsCore cdsGPU] render3DMultisampleSize] == 0) ? @"Off" : [NSString stringWithFormat:@"%ld", (unsigned long)[[cdsCore cdsGPU] render3DMultisampleSize]],
-									 [[cdsCore cdsGPU] render3DTextureSmoothing] ? @"YES" : @"NO"];
+		case RENDERID_OPENGL_AUTO:
+		case RENDERID_OPENGL_LEGACY:
+		case RENDERID_OPENGL_3_2:
+			render3DEngineDetails = [NSString stringWithFormat:@"%@ [0x%08lX] (EnableShadowPolygons=%@, EnableZeroAlphaBlending=%@, EnableNDSDepthCalculation=%@, EnableDepthLEqualPolygonFacing=%@, MSAA=%@, SmoothTextures=%@)",
+									 [graphicsController engine3DClientNameApplied],
+									 (long)[graphicsController engine3DClientIDApplied],
+									 [graphicsController shadowPolygonEnable] ? @"YES" : @"NO",
+									 [graphicsController specialZeroAlphaBlendingEnable] ? @"YES" : @"NO",
+									 [graphicsController ndsDepthCalculationEnable] ? @"YES" : @"NO",
+									 [graphicsController depthLEqualPolygonFacingEnable] ? @"YES" : @"NO",
+									 ([graphicsController multisampleSize] == 0) ? @"Off" : [NSString stringWithFormat:@"%ld", (unsigned long)[graphicsController multisampleSize]],
+									 [graphicsController textureSmoothingEnable] ? @"YES" : @"NO"];
 			break;
 			
 		default:
@@ -142,18 +147,19 @@
 	}
 	
 	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Engine: "] stringByAppendingString:render3DEngineDetails];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Enable Textures: "] stringByAppendingString:([[cdsCore cdsGPU] render3DTextures] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Texture Deposterize: "] stringByAppendingString:([[cdsCore cdsGPU] render3DTextureDeposterize] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Texture Scaling Factor: "] stringByAppendingString:[NSString stringWithFormat:@"%ldx", (unsigned long)[[cdsCore cdsGPU] render3DTextureScalingFactor]]];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Edge Marking: "] stringByAppendingString:([[cdsCore cdsGPU] render3DEdgeMarking] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Fog: "] stringByAppendingString:([[cdsCore cdsGPU] render3DFog] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Output Engine: "] stringByAppendingString:[[emuControl cdsSpeaker] audioOutputEngineString]];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Advanced SPU Logic: "] stringByAppendingString:([[emuControl cdsSpeaker] spuAdvancedLogic] ? @"YES" : @"NO")];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Sound Interpolation Method: "] stringByAppendingString:[[emuControl cdsSpeaker] spuInterpolationModeString]];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Sound Synchronization Method: "] stringByAppendingString:[[emuControl cdsSpeaker] spuSyncMethodString]];
-	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n-----------------------------------"];
-	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nCheats: "] stringByAppendingString:([cdsCore isCheatingEnabled] ? [NSString stringWithFormat:@"YES (ActiveCheatCount=%ld)", (unsigned long)[[emuControl cdsCheats] activeCount]] : @"NO")];
-	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n-----------------------------------"];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Enable Textures: "] stringByAppendingString:([graphicsController textureEnable] ? @"YES" : @"NO")];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Texture Deposterize: "] stringByAppendingString:([graphicsController textureDeposterizeEnable] ? @"YES" : @"NO")];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Texture Scaling Factor: "] stringByAppendingString:[NSString stringWithFormat:@"%ldx", (unsigned long)[graphicsController textureScalingFactor]]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Edge Marking: "] stringByAppendingString:([graphicsController edgeMarkEnable] ? @"YES" : @"NO")];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\n3D Renderer - Fog: "] stringByAppendingString:([graphicsController fogEnable] ? @"YES" : @"NO")];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nVideo - Output Engine: "] stringByAppendingString:[NSString stringWithFormat:@"%s (%s)", [graphicsController fetchObject]->GetName(), [graphicsController fetchObject]->GetDescription()]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Output Engine: "] stringByAppendingString:[[emuControl audioController] engineString]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Advanced SPU Logic: "] stringByAppendingString:([[emuControl audioController] spuAdvancedLogic] ? @"YES" : @"NO")];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Sound Interpolation Method: "] stringByAppendingString:[[emuControl audioController] spuInterpolationModeString]];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nAudio - Sound Synchronization Method: "] stringByAppendingString:[[emuControl audioController] spuSyncMethodString]];
+	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n"];
+	finalFormTextStr = [[finalFormTextStr stringByAppendingString:@"\nCheats: "] stringByAppendingString:(([cdsCore isCheatingEnabled] && ([[cdsCore cdsCheatManager] itemActiveCount] > 0)) ? [NSString stringWithFormat:@"YES (ActiveCheatCount=%ld)", (unsigned long)[[cdsCore cdsCheatManager] itemActiveCount]] : @"NO")];
+	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n"];
 	
 	if ([window contentView] == viewSupportRequest)
 	{
@@ -187,7 +193,13 @@
 		[bindings setValue:NSSTRING_TITLE_GO_BUG_REPORT_WEBPAGE_TITLE forKey:@"goWebpageButtonTitle"];
 	}
 	
-	[bindings setValue:finalFormTextStr forKey:@"finalFormText"];
+	finalFormTextStr = [finalFormTextStr stringByAppendingString:@"\n\n[ END DESMUME TROUBLESHOOTING INFORMATION ]"];
+	
+	NSDictionary *formTextAttr = [NSDictionary dictionaryWithObjectsAndKeys:
+								  [NSColor controlTextColor], NSForegroundColorAttributeName,
+								  nil];
+	
+	[bindings setValue:[[[NSAttributedString alloc] initWithString:finalFormTextStr attributes:formTextAttr] autorelease] forKey:@"finalFormText"];
 	
 	// Remember the current form and switch the window view.
 	currentForm = [window contentView];
@@ -202,8 +214,8 @@
 - (IBAction) copyInfoToPasteboard:(id)sender
 {
 	NSPasteboard *pboard = [NSPasteboard generalPasteboard];
-	[pboard declareTypes:[NSArray arrayWithObjects:NSStringPboardType, nil] owner:self];
-	[pboard setString:(NSString *)[bindings valueForKey:@"finalFormText"] forType:NSStringPboardType];
+	[pboard declareTypes:[NSArray arrayWithObjects:PASTEBOARDTYPE_STRING, nil] owner:self];
+	[pboard setString:[(NSAttributedString *)[bindings valueForKey:@"finalFormText"] string] forType:PASTEBOARDTYPE_STRING];
 }
 
 - (IBAction) goToWebpage:(id)sender

@@ -2,7 +2,7 @@
 //subsequently modified for desmume
 
 /*
-	Copyright (C) 2008-2009 DeSmuME team
+	Copyright (C) 2008-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -24,7 +24,7 @@
 
 //a vc-style substring operation (very kind and lenient)
 std::string strsub(const std::string& str, int pos, int len) {
-	int strlen = str.size();
+	int strlen = (int)str.size();
 	
 	if(strlen==0) return str; //empty strings always return empty strings
 	if(pos>=strlen) return str; //if you start past the end of the string, return the entire string. this is unusual, but there you have it
@@ -44,7 +44,7 @@ std::string strsub(const std::string& str, int pos, int len) {
 
 std::string strmid(const std::string& str, int pos, int len) { return strsub(str,pos,len); }
 std::string strleft(const std::string& str, int len) { return strsub(str,0,len); }
-std::string strright(const std::string& str, int len) { return len ? strsub(str,str.size()-len,len) : ""; }
+std::string strright(const std::string& str, int len) { return len ? strsub(str,(int)str.size()-len,len) : ""; }
 std::string toupper(const std::string& str)
 {
 	std::string ret = str;
@@ -77,11 +77,59 @@ private:
 	unsigned char data[256];
 } Base64Table;
 
-std::string u32ToHexString(u32 val)
+std::string U32ToHexStringUTF8(u32 val)
 {
 	char temp[16];
-	sprintf(temp,"%08X",val);
+	snprintf(temp, sizeof(temp), "%08X", val);
 	return temp;
+}
+
+u32 HexStringUTF8ToU32(const char *inCString)
+{
+	static const char *validHexCharList = "Oo0123456789ABCDEFabcdef";
+	u32 outValue32 = 0;
+	
+	char validatedCString[8+1];
+	validatedCString[8] = '\0';
+	
+	// Skip any "0x" or "0X" prefix.
+	if ( ((inCString[0] == '0') || (inCString[0] == 'o') || (inCString[0] == 'O')) &&
+		 ((inCString[1] == 'x') || (inCString[1] == 'X')) )
+	{
+		inCString += 2;
+	}
+	
+	for (size_t i = 0; i < 8; i++)
+	{
+		char c = inCString[i];
+		
+		if (strchr(validHexCharList, c) != NULL)
+		{
+			// As a special case, the lowercase letter "o" and the
+			// uppercase letter "O" will be converted to the number 0.
+			if ( (c == 'o') || (c == 'O') )
+			{
+				c = '0';
+			}
+			
+			validatedCString[i] = c;
+		}
+		else
+		{
+			// An invalid character was found, so just bail.
+			return outValue32;
+		}
+	}
+	
+	// Do the string-to-integer conversion using our validated string.
+	outValue32 = (u32)strtoul(validatedCString, NULL, 16);
+	
+	return outValue32;
+}
+
+u32 HexStringUTF8ToU32(const std::string& inString)
+{
+	return HexStringUTF8ToU32(inString.c_str());
 }
 
 ///Converts the provided data to a string in a standard, user-friendly, round-trippable format
@@ -89,14 +137,14 @@ std::string BytesToString(const void* data, int len)
 {
 	char temp[16];
 	if(len==1) {
-		sprintf(temp,"%d",*(const unsigned char*)data);
+		snprintf(temp, sizeof(temp), "%d",*(const unsigned char*)data);
 		return temp;
 	} else if(len==2) {
-		sprintf(temp,"%d",*(const unsigned short*)data);
+		snprintf(temp, sizeof(temp), "%d",*(const unsigned short*)data);
 		return temp;
 	} else if(len==4) {
-		sprintf(temp,"%d",*(const unsigned int*)data);
-		return temp;		
+		snprintf(temp, sizeof(temp), "%d",*(const unsigned int*)data);
+		return temp;
 	}
 	
 	std::string ret;
@@ -143,7 +191,7 @@ std::string BytesToString(const void* data, int len)
 int HexStringToBytesLength(const std::string& str)
 {
 	if(str.size()>2 && str[0] == '0' && toupper(str[1]) == 'X')
-		return str.size()/2-1;
+		return (int)((str.size() - 2) / 2);
 	else return -1;
 }
 
@@ -154,7 +202,7 @@ int Base64StringToBytesLength(const std::string& str)
 	size_t c = ((str.size() - 7) / 4) * 3;
 	if(str[str.size()-1] == '=') { --c;
 	if(str[str.size()-2] == '=') --c; }
-	return c;
+	return (int)c;
 }
 
 ///parses a string in the same format as BytesToString
@@ -194,7 +242,7 @@ bool StringToBytes(const std::string& str, void* data, int len)
 	{
 		// hex
 		int amt = len;
-		int bytesAvailable = str.size()/2;
+		int bytesAvailable = (int)((str.size() - 2) / 2);
 		if(bytesAvailable < amt)
 			amt = bytesAvailable;
 		const char* cstr = str.c_str()+2;
@@ -266,7 +314,7 @@ std::vector<std::string> tokenize_str(const std::string & str,
 std::string stditoa(int n)
 {
 	char tempbuf[16];
-	sprintf(tempbuf, "%d", n);
+	snprintf(tempbuf, sizeof(tempbuf), "%d", n);
 	return tempbuf;
 }
 
@@ -282,6 +330,32 @@ std::string mass_replace(const std::string &source, const std::string &victim, c
 		j+= replacement.length();
 	}
 	return answer;
+}
+
+std::string wcstombs_locale(std::wstring str)
+{
+	#ifdef HOST_WINDOWS
+	int plenty = str.size()*8+1;
+	char *garbage = new char[plenty];
+	WideCharToMultiByte(CP_ACP,0,str.c_str(),str.size(),garbage,plenty,nullptr,nullptr);
+	std::string ret = garbage;
+	delete[] garbage;
+	return ret;
+	#endif
+	return wcstombs(str);
+}
+
+std::wstring mbstowcs_locale(std::string str)
+{
+	#ifdef HOST_WINDOWS
+	int plenty = str.size()*4+1;
+	wchar_t *wgarbage = new wchar_t[plenty];
+	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, str.data(), -1, wgarbage, plenty);
+	std::wstring ret = wgarbage;
+	delete[] wgarbage;
+	return ret;
+	#endif
+	return mbstowcs(str);
 }
 
 //convert a std::string to std::wstring

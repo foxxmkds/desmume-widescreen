@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2006 yopyop
-	Copyright (C) 2008-2019 DeSmuME team
+	Copyright (C) 2008-2026 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -67,6 +67,11 @@ extern HWND DisViewWnd[2];
 
 #ifdef GDB_STUB
 #include "gdbstub.h"
+#define GDBSTUB_MUTEX_LOCK() gdbstub_mutex_lock()
+#define GDBSTUB_MUTEX_UNLOCK() gdbstub_mutex_unlock()
+#else
+#define GDBSTUB_MUTEX_LOCK() do {} while(0)
+#define GDBSTUB_MUTEX_UNLOCK() do {} while(0)
 #endif
 
 //int xxctr=0;
@@ -96,11 +101,8 @@ GameInfo gameInfo;
 NDSSystem nds;
 CFIRMWARE *extFirmwareObj = NULL;
 
-std::vector<int> memReadBreakPoints;
-std::vector<int> memWriteBreakPoints;
-
-using std::min;
-using std::max;
+std::vector<u32> memReadBreakPoints;
+std::vector<u32> memWriteBreakPoints;
 
 bool singleStep;
 bool nds_debug_continuing[2];
@@ -176,14 +178,14 @@ int NDS_Init()
 	}
 	
 	armcpu_new(&NDS_ARM9,0);
-	NDS_ARM9.SetBaseMemoryInterface(&arm9_base_memory_iface);
-	NDS_ARM9.SetBaseMemoryInterfaceData(NULL);
-	NDS_ARM9.ResetMemoryInterfaceToBase();
+	armcpu_SetBaseMemoryInterface(&NDS_ARM9, &arm9_base_memory_iface);
+	armcpu_SetBaseMemoryInterfaceData(&NDS_ARM9, NULL);
+	armcpu_ResetMemoryInterfaceToBase(&NDS_ARM9);
 	
 	armcpu_new(&NDS_ARM7,1);
-	NDS_ARM7.SetBaseMemoryInterface(&arm7_base_memory_iface);
-	NDS_ARM7.SetBaseMemoryInterfaceData(NULL);
-	NDS_ARM7.ResetMemoryInterfaceToBase();
+	armcpu_SetBaseMemoryInterface(&NDS_ARM7, &arm7_base_memory_iface);
+	armcpu_SetBaseMemoryInterfaceData(&NDS_ARM7, NULL);
+	armcpu_ResetMemoryInterfaceToBase(&NDS_ARM7);
 	
 	delete GPU;
 	GPU = new GPUSubsystem;
@@ -310,6 +312,36 @@ RomBanner::RomBanner(bool defaultInit)
 	memset(palette,0,sizeof(palette));
 	memset(titles,0,sizeof(titles));
 	memset(end0xFF,0,sizeof(end0xFF));
+}
+
+GameInfo::GameInfo()
+{
+	fROM = NULL;
+	reader = NULL;
+	romdataForReader = NULL;
+	
+	romsize = 0;
+	cardSize = 0;
+	mask = 0;
+	crc = 0;
+	crcForCheatsDb = 0;
+	chipID = 0x00000FC2;
+	romType = ROM_NDS;
+	headerOffset = 0;
+	
+	memset(&ROMserial[0], 0, sizeof(ROMserial));
+	memset(&ROMname[0], 0, sizeof(ROMname));
+	
+	_isDSiEnhanced = false;
+	
+	memset(&header, 0, sizeof(header));
+	memset(secureArea, 0, sizeof(secureArea));
+	memset(&banner, 0, sizeof(banner));
+}
+
+GameInfo::~GameInfo()
+{
+	closeROM();
 }
 
 bool GameInfo::hasRomBanner()
@@ -630,7 +662,8 @@ bool GameInfo::isDSiEnhanced()
 
 bool GameInfo::isHomebrew()
 {
-	return ((header.ARM9src < 0x4000) && (T1ReadLong(header.logo, 0) != 0x51AEFF24) && (T1ReadLong(header.logo, 4) != 0x699AA221));
+	return ((header.ARM9src < 0x4000) && (T1ReadLong(header.logo, 0) != 0x51AEFF24) && (T1ReadLong(header.logo, 4) != 0x699AA221)) ||
+	       (!memcmp(header.gameCode, "####", 4)); // <- ndstool default signature
 }
 
 static int rom_init_path(const char *filename, const char *physicalName, const char *logicalFilename)
@@ -707,15 +740,17 @@ int NDS_LoadROM(const char *filename, const char *physicalName, const char *logi
 	//run crc over the whole buffer (chunk at a time, to avoid coding a streaming crc
 	gameInfo.reader->Seek(gameInfo.fROM, 0, SEEK_SET);
 	gameInfo.crc = 0;
+	
+	u8 fROMBuffer[4096];
 	bool first = true;
+	
 	for(;;) {
-		u8 buf[4096];
-		int read = gameInfo.reader->Read(gameInfo.fROM,buf,4096);
+		int read = gameInfo.reader->Read(gameInfo.fROM,fROMBuffer,4096);
 		if(read == 0) break;
 		if(first && read >= 512)
-			gameInfo.crcForCheatsDb = ~crc32(0, buf, 512);
+			gameInfo.crcForCheatsDb = (u32)~crc32(0, fROMBuffer, 512);
 		first = false;
-		gameInfo.crc = crc32(gameInfo.crc, buf, read);
+		gameInfo.crc = (u32)crc32(gameInfo.crc, fROMBuffer, read);
 	}
 
 	gameInfo.chipID  = 0xC2;														// The Manufacturer ID is defined by JEDEC (C2h = Macronix)
@@ -771,7 +806,7 @@ int NDS_LoadROM(const char *filename, const char *physicalName, const char *logi
 			else
 			{
 				printf("%s", save_types[sv + 1].descr);
-				if (CommonSettings.autodetectBackupMethod == 1)
+				if (CommonSettings.autodetectBackupMethod == BackupDeviceAutodetectMethod_Advanscene)
 					backup_setManualBackupType(sv + 1);
 			}
 		printf("\n\t* ROM crc:\t\t%08X\n", advsc.getCRC32());
@@ -932,6 +967,8 @@ static const u64 kNever = 0xFFFFFFFFFFFFFFFFULL;
 
 struct TSequenceItem
 {
+	virtual ~TSequenceItem() {}
+	
 	u64 timestamp;
 	u32 param;
 	bool enabled;
@@ -964,6 +1001,8 @@ struct TSequenceItem
 
 struct TSequenceItem_GXFIFO : public TSequenceItem
 {
+	virtual ~TSequenceItem_GXFIFO() {}
+	
 	FORCEINLINE bool isTriggered()
 	{
 		return enabled && nds_timer >= MMU.gfx3dCycles;
@@ -987,6 +1026,8 @@ struct TSequenceItem_GXFIFO : public TSequenceItem
 
 template<int procnum, int num> struct TSequenceItem_Timer : public TSequenceItem
 {
+	virtual ~TSequenceItem_Timer() {}
+	
 	FORCEINLINE bool isTriggered()
 	{
 		return enabled && nds_timer >= nds.timerCycle[procnum][num];
@@ -1055,6 +1096,8 @@ template<int procnum, int num> struct TSequenceItem_Timer : public TSequenceItem
 template<int procnum, int chan> struct TSequenceItem_DMA : public TSequenceItem
 {
 	DmaController* controller;
+	
+	virtual ~TSequenceItem_DMA() {}
 
 	FORCEINLINE bool isTriggered()
 	{
@@ -1114,6 +1157,8 @@ template<int procnum, int chan> struct TSequenceItem_DMA : public TSequenceItem
 
 struct TSequenceItem_ReadSlot1 : public TSequenceItem
 {
+	virtual ~TSequenceItem_ReadSlot1() {}
+	
 	FORCEINLINE bool isTriggered()
 	{
 		return enabled && nds_timer >= timestamp;
@@ -1140,6 +1185,8 @@ struct TSequenceItem_ReadSlot1 : public TSequenceItem
 
 struct TSequenceItem_divider : public TSequenceItem
 {
+	virtual ~TSequenceItem_divider() {}
+	
 	FORCEINLINE bool isTriggered()
 	{
 		return MMU.divRunning && nds_timer >= MMU.divCycles;
@@ -1172,6 +1219,8 @@ struct TSequenceItem_divider : public TSequenceItem
 
 struct TSequenceItem_sqrtunit : public TSequenceItem
 {
+	virtual ~TSequenceItem_sqrtunit() {}
+	
 	FORCEINLINE bool isTriggered()
 	{
 		return MMU.sqrtRunning && nds_timer >= MMU.sqrtCycles;
@@ -1380,20 +1429,7 @@ static void execHardware_hblank()
 			GPU->SetWillFrameSkip(frameSkipper.ShouldSkip2D());
 		}
 		
-		switch (GPU->GetDisplayInfo().colorFormat)
-		{
-			case NDSColorFormat_BGR555_Rev:
-				GPU->RenderLine<NDSColorFormat_BGR555_Rev>(nds.VCount);
-				break;
-				
-			case NDSColorFormat_BGR666_Rev:
-				GPU->RenderLine<NDSColorFormat_BGR666_Rev>(nds.VCount);
-				break;
-				
-			case NDSColorFormat_BGR888_Rev:
-				GPU->RenderLine<NDSColorFormat_BGR888_Rev>(nds.VCount);
-				break;
-		}
+		GPU->RenderLine(nds.VCount);
 		
 		//trigger hblank dmas
 		//but notice, we do that just after we finished drawing the line
@@ -1459,8 +1495,11 @@ static void execHardware_hstart_vblankStart()
 
 			//for ARM7, cheats process when a vblank IRQ fires. necessary for AR compatibility and to stop cheats from breaking game boot-ups.
 			//note that how we process raw cheats is up to us. so we'll do it the same way we used to, elsewhere
-			if (i==1 && cheats)
+			if ( (i == 1) && (cheats != NULL) )
+			{
 				cheats->process(CHEAT_TYPE_AR);
+				CHEATS::ResetJitIfNeeded();
+			}
 		}
 	}
 
@@ -1659,7 +1698,7 @@ FORCEINLINE u64 _fast_min(u64 a, u64 b)
 	//you might find that this is faster on a 64bit system; someone should try it
 	//http://aggregate.org/MAGIC/#Integer%20Selection
 	//u64 ret = (((((s64)(a-b)) >> (64-1)) & (a^b)) ^ b);
-	//assert(ret==min(a,b));
+	//assert(ret==std::min(a,b));
 	//return ret;	
 	
 	//but this ends up being the fastest on 32bits
@@ -1901,7 +1940,7 @@ static FORCEINLINE s32 minarmtime(s32 arm9, s32 arm7)
 {
 	if(doarm9)
 		if(doarm7)
-			return min(arm9,arm7);
+			return std::min(arm9,arm7);
 		else
 			return arm9;
 	else
@@ -1921,8 +1960,9 @@ static /*donotinline*/ std::pair<s32,s32> armInnerLoop(
 	{
 		// breakpoint handling
 		#if defined(HOST_WINDOWS) && !defined(TARGET_INTERFACE)
-		for (int i = 0; i < NDS_ARM9.breakPoints.size(); ++i) {
-			if (NDS_ARM9.instruct_adr == NDS_ARM9.breakPoints[i] && !NDS_ARM9.debugStep) {
+		const std::vector<u32> *breakpointList9 = NDS_ARM9.breakPoints;
+		for (int i = 0; i < breakpointList9->size(); ++i) {
+			if (NDS_ARM9.instruct_adr == (*breakpointList9)[i] && !NDS_ARM9.debugStep) {
 				emu_paused = true;
 				paused = true;
 				execute = false;
@@ -1932,8 +1972,9 @@ static /*donotinline*/ std::pair<s32,s32> armInnerLoop(
 				return std::make_pair(arm9, arm7);
 			}
 		}
-		for (int i = 0; i < NDS_ARM7.breakPoints.size(); ++i) {
-			if (NDS_ARM7.instruct_adr == NDS_ARM7.breakPoints[i] && !NDS_ARM7.debugStep) {
+		const std::vector<u32> *breakpointList7 = NDS_ARM7.breakPoints;
+		for (int i = 0; i < breakpointList7->size(); ++i) {
+			if (NDS_ARM7.instruct_adr == (*breakpointList7)[i] && !NDS_ARM7.debugStep) {
 				emu_paused = true;
 				paused = true;
 				execute = false;
@@ -1963,7 +2004,7 @@ static /*donotinline*/ std::pair<s32,s32> armInnerLoop(
 			else
 			{
 				s32 temp = arm9;
-				arm9 = min(s32next, arm9 + kIrqWait);
+				arm9 = std::min(s32next, arm9 + kIrqWait);
 				nds.idleCycles[0] += arm9-temp;
 				if (gxFIFO.size < 255) nds.freezeBus &= ~1;
 			}
@@ -2004,7 +2045,7 @@ static /*donotinline*/ std::pair<s32,s32> armInnerLoop(
 			else
 			{
 				s32 temp = arm7;
-				arm7 = min(s32next, arm7 + kIrqWait);
+				arm7 = std::min(s32next, arm7 + kIrqWait);
 				nds.idleCycles[1] += arm7-temp;
 				if(arm7 == s32next)
 				{
@@ -2065,9 +2106,7 @@ void NDS_debug_step()
 template<bool FORCE>
 void NDS_exec(s32 nb)
 {
-	#ifdef GDB_STUB
-	gdbstub_mutex_lock();
-	#endif
+	GDBSTUB_MUTEX_LOCK();
 
 	LagFrameFlag=1;
 
@@ -2098,19 +2137,15 @@ void NDS_exec(s32 nb)
 				if ((NDS_ARM9.stalled || NDS_ARM7.stalled) && execute)
 				{
 					driver->EMU_DebugIdleEnter();
-					
+
 					while((NDS_ARM9.stalled || NDS_ARM7.stalled) && execute)
 					{
-					        #ifdef GDB_STUB
-					        gdbstub_mutex_unlock();
-					        #endif
+						GDBSTUB_MUTEX_UNLOCK();
 						driver->EMU_DebugIdleUpdate();
-					        #ifdef GDB_STUB
-					        gdbstub_mutex_lock();
-					        #endif
+						GDBSTUB_MUTEX_LOCK();
 						nds_debug_continuing[0] = nds_debug_continuing[1] = true;
 					}
-					
+
 					driver->EMU_DebugIdleWakeUp();
 				}
 			#endif
@@ -2130,7 +2165,7 @@ void NDS_exec(s32 nb)
 
 			//find next work unit:
 			u64 next = sequencer.findNext();
-			next = min(next,nds_timer+kMaxWork); //lets set an upper limit for now
+			next = std::min(next,nds_timer+kMaxWork); //lets set an upper limit for now
 
 			//printf("%d\n",(next-nds_timer));
 
@@ -2206,11 +2241,15 @@ void NDS_exec(s32 nb)
 	}
 	currFrameCounter++;
 	DEBUG_Notify.NextFrame();
-	if(cheats) cheats->process(CHEAT_TYPE_INTERNAL);
+	if (cheats != NULL)
+	{
+		cheats->process(CHEAT_TYPE_INTERNAL);
+		CHEATS::ResetJitIfNeeded();
+	}
+	
+	CommonSettings.gamehacks.execute();
 
-        #ifdef GDB_STUB
-        gdbstub_mutex_unlock();
-        #endif
+	GDBSTUB_MUTEX_UNLOCK();
 }
 
 template<int PROCNUM> static void execHardware_interrupts_core()
@@ -2490,19 +2529,24 @@ bool NDS_FakeBoot()
 
 	//since we're bypassing the code to decrypt the secure area, we need to make sure its decrypted first
 	//this has not been validated on big endian systems. it almost positively doesn't work.
+	bool hasSecureArea = false;
 	if (gameInfo.header.CRC16 != 0)
 	{
-		bool okRom = DecryptSecureArea((u8*)&gameInfo.header, (u8*)gameInfo.secureArea);
+		int okRom = DecryptSecureArea((u8*)&gameInfo.header, (u8*)gameInfo.secureArea);
 
-		if(!okRom) {
+		if(okRom == -1)
+		{
 			printf("Specified file is not a valid rom\n");
 			return false;
+		}
+		else if (okRom == 1)
+		{
+			hasSecureArea = true;
 		}
 	}
 	
 	//firmware loads the game card arm9 and arm7 programs as specified in rom header
 	{
-		bool hasSecureArea = ((gameInfo.romType == ROM_NDS) && (gameInfo.header.CRC16 != 0));
 		//copy the arm9 program to the address specified by rom header
 		u32 src = header->ARM9src;
 		u32 dst = header->ARM9cpy;
@@ -2614,12 +2658,12 @@ bool NDS_FakeBoot()
 	//perhaps we could automatically boot homebrew to an R4-like device.
 	_MMU_write32<ARMCPU_ARM9>(0x02FFFE70, 0x5f617267);
 	_MMU_write32<ARMCPU_ARM9>(0x02FFFE74, kCommandline); //(commandline starts here)
-	_MMU_write32<ARMCPU_ARM9>(0x02FFFE78, rompath.size()+1);
+	_MMU_write32<ARMCPU_ARM9>(0x02FFFE78, (u32)(rompath.size()+1));
 	//0x027FFF7C (argc)
 	//0x027FFF80 (argv)
-	for(size_t i=0;i<rompath.size();i++)
-		_MMU_write08<ARMCPU_ARM9>(kCommandline+i, rompath[i]);
-	_MMU_write08<ARMCPU_ARM9>(kCommandline+rompath.size(), 0);
+	for (size_t i = 0; i < rompath.size(); i++)
+		_MMU_write08<ARMCPU_ARM9>((u32)(kCommandline+i), rompath[i]);
+	_MMU_write08<ARMCPU_ARM9>((u32)(kCommandline+rompath.size()), 0);
 	//--------------------------------
 
 	//Call the card post_fakeboot hook to perform additional initialization
@@ -2717,7 +2761,7 @@ void NDS_Reset()
 	//initialize CP15 specially for this platform
 	//TODO - how much of this is necessary for firmware boot?
 	//(only ARM9 has CP15)
-	reconstruct(&cp15);
+	armcp15_init(&cp15);
 	MMU.ARM9_RW_MODE = BIT7(cp15.ctrl);
 	NDS_ARM9.intVector = 0xFFFF0000 * (BIT13(cp15.ctrl));
 	NDS_ARM9.LDTBit = !BIT15(cp15.ctrl); //TBit
@@ -2852,14 +2896,14 @@ u16 NDS_getADCTouchPosX(int scrX_lsl4)
 {
 	scrX_lsl4 >>= 4;
 	int rv = ((scrX_lsl4 - TSCal.scr.x1 + 1) * TSCal.adc.width) / TSCal.scr.width + TSCal.adc.x1;
-	rv = min(0xFFF, max(0, rv));
+	rv = std::min(0xFFF, std::max(0, rv));
 	return (u16)(rv);
 }
 u16 NDS_getADCTouchPosY(int scrY_lsl4)
 {
 	scrY_lsl4 >>= 4;
 	int rv = ((scrY_lsl4 - TSCal.scr.y1 + 1) * TSCal.adc.height) / TSCal.scr.height + TSCal.adc.y1;
-	rv = min(0xFFF, max(0, rv));
+	rv = std::min(0xFFF, std::max(0, rv));
 	return (u16)(rv);
 }
 
@@ -2885,7 +2929,6 @@ const UserInput& NDS_getFinalUserInput()
 {
 	return finalUserInput;
 }
-
 
 static void saveUserInput(EMUFILE &os, UserInput &input)
 {
@@ -2990,6 +3033,11 @@ void NDS_setMic(bool pressed)
 {
 	gotInputRequest();
 	rawUserInput.mic.micButtonPressed = (pressed ? TRUE : FALSE);
+}
+
+bool NDS_IsLidClosed()
+{
+	return (LidClosed) ? false : true;
 }
 
 
@@ -3297,6 +3345,203 @@ void NDS_GetCPULoadAverage(u32 &outLoadAvgARM9, u32 &outLoadAvgARM7)
 template void NDS_exec<FALSE>(s32 nb);
 template void NDS_exec<TRUE>(s32 nb);
 
+TCommonSettings::TCommonSettings()
+{
+	GFX3D_HighResolutionInterpolateColor = true;
+	GFX3D_EdgeMark = true;
+	GFX3D_Fog = true;
+	GFX3D_Texture = true;
+	GFX3D_LineHack = true;
+	GFX3D_Renderer_MultisampleSize = 0;
+	GFX3D_Renderer_TextureScalingFactor = 1;
+	GFX3D_Renderer_TextureDeposterize = false;
+	GFX3D_Renderer_TextureSmoothing = false;
+	GFX3D_TXTHack = false;
+	
+	OpenGL_Emulation_ShadowPolygon = true;
+	OpenGL_Emulation_SpecialZeroAlphaBlending = true;
+	OpenGL_Emulation_NDSDepthCalculation = true;
+	OpenGL_Emulation_DepthLEqualPolygonFacing = false;
+	
+	loadToMemory = false;
+	
+	UseExtBIOS = false;
+	strncpy(ARM9BIOS, "biosnds9.bin", MAX_PATH);
+	strncpy(ARM7BIOS, "biosnds7.bin", MAX_PATH);
+	SWIFromBIOS = false;
+	PatchSWI3 = false;
+	
+	RetailCardProtection8000 = true;
+	UseExtFirmware = false;
+	UseExtFirmwareSettings = false;
+	strncpy(ExtFirmwarePath, "firmware.bin", MAX_PATH);
+	memset(ExtFirmwareUserSettingsPath, 0, sizeof(ExtFirmwareUserSettingsPath));
+	BootFromFirmware = false;
+	
+	ConsoleType = NDS_CONSOLE_TYPE_FAT;
+	DebugConsole = false;
+	EnsataEmulation = false;
+	
+	cheatsDisable = false;
+	
+	num_cores = NDS_GetCPUCoreCount();
+	rigorous_timing = false;
+	
+	gamehacks.en = true;
+	gamehacks.clear();
+	
+	StylusPressure = 50;
+	
+	dispLayers[0][0] = true;
+	dispLayers[0][1] = true;
+	dispLayers[0][2] = true;
+	dispLayers[0][3] = true;
+	dispLayers[0][4] = true;
+	
+	dispLayers[1][0] = true;
+	dispLayers[1][1] = true;
+	dispLayers[1][2] = true;
+	dispLayers[1][3] = true;
+	dispLayers[1][4] = true;
+	
+	advanced_timing = true;
+	
+#ifdef HAVE_JIT
+	//zero 06-sep-2012 - shouldnt be defaulting this to true for now, since the jit is buggy.
+	//id rather have people discover a bonus speedhack than discover new bugs in a new version
+	use_jit = false;
+#else
+	use_jit = false;
+#endif
+	jit_max_block_size = 12;
+	
+	WifiBridgeDeviceID = 0;
+	
+	micMode = MicMode_InternalNoise;
+	spuInterpolationMode = SPUInterpolation_Cosine;
+	
+	autodetectBackupMethod = BackupDeviceAutodetectMethod_Desmume;
+	manualBackupType = MC_TYPE_AUTODETECT;
+	backupSave = false;
+	
+	SPU_sync_mode = ESynchMode_Synchronous;
+	SPU_sync_method = ESynchMethod_N;
+	
+	spu_muteChannels[ 0] = false;
+	spu_muteChannels[ 1] = false;
+	spu_muteChannels[ 2] = false;
+	spu_muteChannels[ 3] = false;
+	spu_muteChannels[ 4] = false;
+	spu_muteChannels[ 5] = false;
+	spu_muteChannels[ 6] = false;
+	spu_muteChannels[ 7] = false;
+	spu_muteChannels[ 8] = false;
+	spu_muteChannels[ 9] = false;
+	spu_muteChannels[10] = false;
+	spu_muteChannels[11] = false;
+	spu_muteChannels[12] = false;
+	spu_muteChannels[13] = false;
+	spu_muteChannels[14] = false;
+	spu_muteChannels[15] = false;
+	
+	spu_captureMuted = false;
+	spu_advanced = true;
+	
+	showGpu.main = true;
+	showGpu.sub = true;
+	
+	hud.ShowInputDisplay = false;
+	hud.ShowGraphicalInputDisplay = false;
+	hud.FpsDisplay = false;
+	hud.FrameCounterDisplay = false;
+	hud.ShowLagFrameCounter = false;
+	hud.ShowMicrophone = false;
+	hud.ShowRTC = false;
+	
+	run_advanscene_import = "";
+	
+	NDS_SetupDefaultFirmware();
+}
+
+bool TCommonSettings::single_core()
+{
+	return (num_cores == 1);
+}
+
+//library of individual game hacks
+namespace
+{
+	struct rabbids_us : public GameHackCheat
+	{
+		virtual void Run()
+		{
+			if(0xe28dd02c == read32(0x203cf18))
+				write32(0x203cf18, 0xeb0f0878);
+			write32(0x23ff100, 0xe59d1000);
+			write(0x23ff104, 48, (char*)"\x01\x00\x51\xE3\x03\x00\x00\x1A\x10\x10\x8F\xE2\x1E\x00\x91\xE8\x00\x30\x81\xE5\x00\x40\x82\xE5\x2C\xD0\x8D\xE2\x1E\xFF\x2F\xE1\xC4\xD5\x18\x02\xCC\xD5\x18\x02\x21\x59\xA0\xE3\x00\x40\xA0\xE3");
+		}
+	};
+
+	struct rabbids_eu : public GameHackCheat
+	{
+		virtual void Run()
+		{
+			if(0xe28dd02c == read32(0x203d108))
+				write32(0x203d108, 0xeb0efcbc);
+			write32(0x23ff100, 0xe59d1000);
+			write(0x23ff104, 48, (char*)"\x01\x00\x51\xE3\x03\x00\x00\x1A\x10\x10\x8F\xE2\x1E\x00\x91\xE8\x00\x30\x81\xE5\x00\x40\x82\xE5\x2C\xD0\x8D\xE2\x1E\xFF\x2F\xE1\x4C\xDA\x18\x02\x54\xDA\x18\x02\x21\x59\xA0\xE3\x00\x40\xA0\xE3");
+		}
+	};
+
+	struct puppyshop_eu : public GameHackCheat
+	{
+		virtual void Run()
+		{
+			if(0xe3a02002 == read32(0x22029C98))
+				write32(0x22029C98, 0xe3a02000);
+		}
+	};
+
+	struct puppyshop_us : public GameHackCheat
+	{
+		virtual void Run()
+		{
+			if(0xe3a02002 == read32(0x22029DD8))
+				write32(0x22029DD8, 0xe3a02000);
+		}
+	};
+
+	struct puppyshop_ja : public GameHackCheat
+	{
+		virtual void Run()
+		{
+			if(0xe3a02002 == read32(0x2203ADAC))
+				write32(0x2203ADAC, 0xe3a02000);
+		}
+	};
+}
+
+void GameHackCheat::write08(u32 address, u8 value)
+{
+	_MMU_ARM9_write08(address, value);
+}
+
+void GameHackCheat::write(u32 address, size_t sz, void* value)
+{
+	for(size_t i = 0; i < sz; i++)
+		write08(address + (u32)i, ((u8*)value)[i]);
+}
+
+void GameHackCheat::write32(u32 address, u32 value)
+{
+	_MMU_ARM9_write32(address, value);
+}
+
+u32 GameHackCheat::read32(u32 address)
+{
+	return _MMU_ARM9_read32(address);
+}
+
 void TCommonSettings::GameHacks::apply()
 {
 	clear();
@@ -3304,9 +3549,40 @@ void TCommonSettings::GameHacks::apply()
 
 	flags.overclock = gameInfo.IsCode("IPK") || gameInfo.IsCode("IPG"); //HG/SS
 	flags.stylusjitter = gameInfo.IsCode("YDM"); //CSI: Dark Motives
+	
+	//Rabbids Go Home
+	if(gameInfo.IsCode("VRGE")) flags.cheats.push_back(new rabbids_us());
+	if(gameInfo.IsCode("VRGV")) flags.cheats.push_back(new rabbids_eu());
+	// My Puppy Shop/Puppy Palace/Machi no Pet-ya-san DS - 200 Piki Wanchan Daishuugou
+	if(gameInfo.IsCode("YPTP")) flags.cheats.push_back(new puppyshop_eu());
+	if(gameInfo.IsCode("YPTE")) flags.cheats.push_back(new puppyshop_us());
+	if(gameInfo.IsCode("YPTJ")) flags.cheats.push_back(new puppyshop_ja());
 }
 
 void TCommonSettings::GameHacks::clear()
 {
-	memset(&flags,0,sizeof(flags));
+	flags.reset();
+}
+
+void TCommonSettings::GameHacks::execute()
+{
+	const size_t cheatCount = flags.cheats.size();
+	for (size_t i = 0; i < cheatCount; i++)
+	{
+		flags.cheats[i]->Run();
+	}
+}
+
+void TCommonSettings::GameHacks::GameHacksFlags::reset()
+{
+	overclock = false;
+	stylusjitter = false;
+
+	const size_t cheatCount = cheats.size();
+	for (size_t i = 0; i < cheatCount; i++)
+	{
+		delete cheats[i];
+	}
+	
+	cheats.clear();
 }

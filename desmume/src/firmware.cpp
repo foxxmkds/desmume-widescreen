@@ -1,5 +1,5 @@
 /*	
-	Copyright (C) 2009-2019 DeSmuME Team
+	Copyright (C) 2009-2025 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -34,6 +34,16 @@
 static _KEY1	enc(&MMU.ARM7_BIOS[0x0030]);
 const char *defaultNickname = DESMUME_NAME;
 const char *defaultMessage = DESMUME_NAME " makes you happy!";
+const char *defaultMacAddressStr = "0009BF123456";
+
+
+CFIRMWARE::CFIRMWARE()
+{
+	memset(&_header, 0, sizeof(_header));
+	_fwFilePath = "";
+	_isLoaded = false;
+	_userDataAddr = 0x0003FE00;
+}
 
 u16 CFIRMWARE::_getBootCodeCRC16(const u8 *arm9Data, const u32 arm9Size, const u8 *arm7Data, const u32 arm7Size)
 {
@@ -261,7 +271,7 @@ bool CFIRMWARE::load(const char *firmwareFilePath)
 	this->_header = newFirmwareData->header;
 
 	if (MMU.fw.size != fileSize)	// reallocate
-		mc_alloc(&MMU.fw, fileSize);
+		mc_alloc(&MMU.fw, (u32)fileSize);
 	
 	this->_userDataAddr = LE_TO_LOCAL_16(newFirmwareData->header.userSettingsOffset) * 8;
 	
@@ -314,7 +324,8 @@ bool CFIRMWARE::unpack()
 	u32 ARM9bootAddr = part1ram;
 	u32 ARM7bootAddr = part2ram;
 
-	enc.init(this->_header.identifierValue, 1, 0xC);
+	u32 identifierValue = *((u32 *)(&this->_header.identifier[0]));
+	enc.init(identifierValue, 1, 0xC);
 
 #if 0
 	enc.applyKeycode((u32*)&data[0x18]);
@@ -325,7 +336,7 @@ bool CFIRMWARE::unpack()
 	workingFirmwareData->header.key.unused = 0xFFFF;
 #endif
 
-	enc.init(this->_header.identifierValue, 2, 0xC);
+	enc.init(identifierValue, 2, 0xC);
 	
 	u8 *tmp_data9 = NULL;
 	u8 *tmp_data7 = NULL;
@@ -531,7 +542,7 @@ std::string CFIRMWARE::GetUserSettingsFilePath(const char *firmwareFilePath)
 	return finalPath;
 }
 
-bool CFIRMWARE::loaded()
+bool CFIRMWARE::isLoaded()
 {
 	return this->_isLoaded;
 }
@@ -673,6 +684,47 @@ int copy_firmware_user_data( u8 *dest_buffer, const u8 *fw_data)
 	}
 
 	return copy_good;
+}
+
+
+void NDS_GetFirmwareMACAddressAsStr(const FirmwareConfig& config, char outMacStr[13])
+{
+	for (u8 i = 0; i < 6; i++) {
+		for (u8 j = 0; j < 2; j++) {
+			u8 u4Bits = j == 0 ? config.MACAddress[i] / 16 : config.MACAddress[i] % 16;
+			outMacStr[i * 2 + j] = u4Bits >= 10 ? 'A' + (u4Bits - 10) : '0' + u4Bits;
+		}
+	}
+	outMacStr[12] = '\0';
+}
+
+void NDS_SetFirmwareMACAddressFromStr(FirmwareConfig& config, const char* macStr)
+{
+	for (size_t i = 0; i < sizeof(config.MACAddress); i++)
+		config.MACAddress[i] = 0;
+
+	// Each letter in macStr represents a 4-bits value (u4) of the mac address.
+	size_t macStrLen = strlen(macStr);
+	if (macStrLen > 12)
+		macStrLen = 12;
+
+	const size_t missingLetterCount = 12 - macStrLen;
+	for (size_t i = 0; i < macStrLen; i++) {
+		char letter = macStr[i];
+		u8 macU4Val = 0;
+		if (letter >= '0' && letter <= '9')
+			macU4Val = letter - '0';
+		else if (letter >= 'A' && letter <= 'F')
+			macU4Val = letter - 'A' + 10;
+		else if (letter >= 'a' && letter <= 'f')
+			macU4Val = letter - 'a' + 10;
+		// Invalid letters are treated as 0.
+
+		const size_t u4Idx = i + missingLetterCount; // u4Idx is between 0-12
+		const size_t u8Idx = u4Idx / 2;
+		const bool isHighBits = u4Idx % 2 == 0;
+		config.MACAddress[u8Idx] += isHighBits ? macU4Val << 4 : macU4Val;
+	}
 }
 
 void NDS_GetDefaultFirmwareConfig(FirmwareConfig &outConfig)
@@ -1223,7 +1275,7 @@ bool NDS_ReadFirmwareDataFromFile(const char *fileName, NDSFirmwareData *outFirm
 	size_t readBytes = 0;
 	u32 identifierValue = 0;
 	
-	fseek(fp, offsetof(FWHeader, identifierValue), SEEK_SET);
+	fseek(fp, offsetof(FWHeader, identifier[0]), SEEK_SET);
 	readBytes = fread(&identifierValue, 1, sizeof(u32), fp);
 	
 	if ( (readBytes != sizeof(u32)) || ((identifierValue & 0x00FFFFFF) != 0x0043414D) )
@@ -1319,9 +1371,12 @@ bool NDS_ReadFirmwareDataFromFile(const char *fileName, NDSFirmwareData *outFirm
 
 void fw_reset_com(fw_memory_chip *mc)
 {
-	if(mc->com == FW_CMD_PAGEWRITE)
+	if (mc->com == FW_CMD_PAGEWRITE)
 	{
-		if (mc->isFirmware && CommonSettings.UseExtFirmware && CommonSettings.UseExtFirmwareSettings && (extFirmwareObj != NULL))
+		if (mc->isFirmware &&
+		    CommonSettings.UseExtFirmware &&
+		    CommonSettings.UseExtFirmwareSettings &&
+		    (extFirmwareObj != NULL) && extFirmwareObj->isLoaded())
 		{
 			extFirmwareObj->saveSettings(CommonSettings.ExtFirmwareUserSettingsPath);
 		}

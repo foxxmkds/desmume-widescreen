@@ -1,7 +1,7 @@
 /*
 	Copyright (C) 2006 yopyop
 	Copyright (C) 2006-2007 shash
-	Copyright (C) 2008-2020 DeSmuME team
+	Copyright (C) 2008-2021 DeSmuME team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -230,10 +230,10 @@ EXPORTED u16 *desmume_draw_raw()
 {
     const NDSDisplayInfo &displayInfo = GPU->GetDisplayInfo();
     const size_t pixCount = GPU_FRAMEBUFFER_NATIVE_WIDTH * GPU_FRAMEBUFFER_NATIVE_HEIGHT;
-    ColorspaceApplyIntensityToBuffer16<false, false>((u16 *)displayInfo.masterNativeBuffer, pixCount, displayInfo.backlightIntensity[NDSDisplayID_Main]);
-    ColorspaceApplyIntensityToBuffer16<false, false>((u16 *)displayInfo.masterNativeBuffer + pixCount, pixCount, displayInfo.backlightIntensity[NDSDisplayID_Touch]);
+    ColorspaceApplyIntensityToBuffer16<false, false>(displayInfo.nativeBuffer16[NDSDisplayID_Main],  pixCount, displayInfo.backlightIntensity[NDSDisplayID_Main]);
+    ColorspaceApplyIntensityToBuffer16<false, false>(displayInfo.nativeBuffer16[NDSDisplayID_Touch], pixCount, displayInfo.backlightIntensity[NDSDisplayID_Touch]);
 
-    return (u16*) displayInfo.masterNativeBuffer;
+    return displayInfo.masterNativeBuffer16;
 }
 
 EXPORTED void desmume_draw_raw_as_rgbx(u8 *buffer)
@@ -285,6 +285,22 @@ EXPORTED BOOL desmume_savestate_slot_exists(int index)
 EXPORTED char* desmume_savestate_slot_date(int index)
 {
     return savestates[index].date;
+}
+
+EXPORTED BOOL desmume_backup_import_file(const char *filename, unsigned int force_size) {
+	const auto success = MMU_new.backupDevice.importData(filename, force_size);
+
+	if (!success) {
+        return FALSE;
+	}
+    
+    NDS_Reset();
+	
+    return TRUE;
+}
+
+EXPORTED BOOL desmume_backup_export_file(const char *filename) {
+	return MMU_new.backupDevice.exportData(filename) ? TRUE : FALSE;
 }
 
 EXPORTED BOOL desmume_gpu_get_layer_main_enable_state(int layer_index)
@@ -427,7 +443,7 @@ cpuToRegisterMaps [] =
 	{"", arm9PointerMap},
 };
 
-EXPORTED int desmume_memory_read_register(char* register_name)
+EXPORTED u32 desmume_memory_read_register(char* register_name)
 {
 	for(int cpu = 0; cpu < sizeof(cpuToRegisterMaps)/sizeof(*cpuToRegisterMaps); cpu++)
 	{
@@ -444,8 +460,8 @@ EXPORTED int desmume_memory_read_register(char* register_name)
 					switch(rpm.dataSize)
 					{ default:
 					case 1: return *(unsigned char*)rpm.pointer;
-					case 2: return *(unsigned short*)rpm.pointer;
-					case 4: return *(unsigned long*)rpm.pointer;
+					case 2: return *(u16*)rpm.pointer;
+					case 4: return *(u32*)rpm.pointer;
 					}
 				}
 			}
@@ -455,7 +471,7 @@ EXPORTED int desmume_memory_read_register(char* register_name)
 	return 0;
 }
 
-EXPORTED void desmume_memory_write_register(char* register_name, long value)
+EXPORTED void desmume_memory_write_register(char* register_name, u32 value)
 {
 	for(int cpu = 0; cpu < sizeof(cpuToRegisterMaps)/sizeof(*cpuToRegisterMaps); cpu++)
 	{
@@ -472,13 +488,25 @@ EXPORTED void desmume_memory_write_register(char* register_name, long value)
 					switch(rpm.dataSize)
 					{ default:
 					case 1: *(unsigned char*)rpm.pointer = (unsigned char)(value & 0xFF); break;
-					case 2: *(unsigned short*)rpm.pointer = (unsigned short)(value & 0xFFFF); break;
-					case 4: *(unsigned long*)rpm.pointer = value; break;
+					case 2: *(u16*)rpm.pointer = (u16)(value & 0xFFFF); break;
+					case 4: *(u32*)rpm.pointer = value; break;
 					}
 				}
 			}
 		}
 	}
+}
+
+EXPORTED u32 desmume_memory_get_next_instruction()
+{
+    return CommonSettings.use_jit ? 0 : NDS_ARM9.next_instruction;
+}
+
+EXPORTED void desmume_memory_set_next_instruction(u32 value)
+{
+    if (!CommonSettings.use_jit) {
+        NDS_ARM9.next_instruction = value;
+    }
 }
 
 INLINE void memory_register_hook(int addr, MemHookType hook_type, int size, memory_cb_fnc cb)
@@ -511,7 +539,7 @@ EXPORTED void desmume_memory_register_exec(int address, int size, memory_cb_fnc 
 
 EXPORTED void desmume_screenshot(char *screenshot_buffer)
 {
-    u16 *gpuFramebuffer = (u16 *)GPU->GetDisplayInfo().masterNativeBuffer;
+    u16 *gpuFramebuffer = GPU->GetDisplayInfo().masterNativeBuffer16;
     static int seq = 0;
 
     for (int i = 0; i < SCREENS_PIXEL_SIZE; i++) {
@@ -534,7 +562,7 @@ EXPORTED void desmume_input_joy_uninit(void)
 
 EXPORTED u16 desmume_input_joy_number_connected(void)
 {
-    return nbr_joy;
+    return get_number_of_joysticks();
 }
 
 EXPORTED u16 desmume_input_joy_get_key(int index)

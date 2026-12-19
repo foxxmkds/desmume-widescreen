@@ -30,6 +30,8 @@
 
 #include "types.h"
 
+#define MAX_JOYSTICKS 16
+
 #define ADD_KEY(keypad,key) ( (keypad) |= (key) )
 #define RM_KEY(keypad,key) ( (keypad) &= ~(key) )
 #define KEYMASK_(k)	(1 << (k))
@@ -64,49 +66,55 @@
 /* Keypad key names */
 extern const char *key_names[NB_KEYS];
 /* Current keyboard configuration */
-extern u16 keyboard_cfg[NB_KEYS];
+extern u32 keyboard_cfg[NB_KEYS];
 /* Current joypad configuration */
-extern u16 joypad_cfg[NB_KEYS];
-/* Number of detected joypads */
-extern u16 nbr_joy;
+extern u32 joypad_cfg[NB_KEYS];
 
 #ifndef GTK_UI
 struct mouse_status
 {
   signed long x;
   signed long y;
-  BOOL click;
-  BOOL down;
+  int click;
+  int down;
 };
 
 extern mouse_status mouse;
 #endif // !GTK_UI
 
+struct touchpad_status
+{
+  float x;
+  float y;
+  int down;
+  int click;
+};
+
+extern touchpad_status touchpad;
+
+enum joystick_input_type {Joy_InvalidInput=-1, Joy_AxisMotion=0, Joy_HatMotion, Joy_ButtonDown, Joy_ButtonUp};
+
 struct ctrls_event_config {
   unsigned short keypad;
   float nds_screen_size_ratio;
+  int horizontal;
   int auto_pause;
   int focused;
   int sdl_quit;
-  int boost;
   int fake_mic;
-#ifdef HAVE_GL_GL_H
-  GLuint *screen_texture;
-  void (*resize_cb)(u16 width, u16 height, GLuint *screen_texture);
-#else
   void *screen_texture;
   void (*resize_cb)(u16 width, u16 height, void *screen_texture);
-#endif
+  SDL_Window *window;
 };
 
 void load_default_config(const u32 kbCfg[]);
 BOOL init_joy( void);
 void uninit_joy( void);
-u16 get_joy_key(int index);
+u16 get_joy_key(int index, bool* modified=NULL);
 u16 get_set_joy_key(int index);
 void update_keypad(u16 keys);
 u16 get_keypad( void);
-u16 lookup_key (u16 keyval);
+u32 lookup_key (u32 keyval);
 u16 lookup_joy_key (u16 keyval);
 void
 process_ctrls_event( SDL_Event& event,
@@ -114,5 +122,12 @@ process_ctrls_event( SDL_Event& event,
 
 void
 process_joystick_events( u16 *keypad);
+int
+do_process_joystick_device_events(SDL_Event* event);
+void
+process_joystick_device_events();
+
+int get_joystick_number_by_id(SDL_JoystickID id);
+int get_number_of_joysticks();
 
 #endif /* CTRLSSDL_H */

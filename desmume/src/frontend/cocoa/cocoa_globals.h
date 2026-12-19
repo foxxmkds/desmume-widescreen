@@ -1,6 +1,6 @@
 /*
 	Copyright (C) 2011 Roger Manuel
-	Copyright (C) 2012-2018 DeSmuME Team
+	Copyright (C) 2012-2026 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -16,11 +16,11 @@
 	along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#define STRING_DESMUME_WEBSITE						"http://desmume.org"
+#define STRING_DESMUME_WEBSITE						"https://desmume.org"
 #define STRING_DESMUME_SHORT_DESCRIPTION			"Nintendo DS Emulator"
-#define STRING_DESMUME_FORUM_SITE					"http://forums.desmume.org/index.php"
-#define STRING_DESMUME_TECH_SUPPORT_SITE			"http://forums.desmume.org/viewforum.php?id=4"
-#define STRING_DESMUME_BUG_REPORT_SITE				"https://github.com/TASVideos/desmume/issues"
+#define STRING_DESMUME_FORUM_SITE					"https://forums.desmume.org/index.php"
+#define STRING_DESMUME_TECH_SUPPORT_SITE			"https://forums.desmume.org/viewforum.php?id=4"
+#define STRING_DESMUME_BUG_REPORT_SITE				"https://github.com/TASEmulators/desmume/issues"
 
 // User Interface Localized Strings
 #define NSSTRING_TITLE_OPEN_ROM_PANEL				NSLocalizedString(@"Open ROM", nil)
@@ -30,7 +30,7 @@
 #define NSSTRING_TITLE_EXPORT_ROM_SAVE_PANEL		NSLocalizedString(@"Export ROM Save File", nil)
 #define NSSTRING_TITLE_SELECT_ROM_PANEL				NSLocalizedString(@"Select ROM", nil)
 #define NSSTRING_TITLE_SELECT_ADVANSCENE_DB_PANEL	NSLocalizedString(@"Select ADVANsCEne Database", nil)
-#define NSSTRING_TITLE_SELECT_R4_CHEAT_DB_PANEL		NSLocalizedString(@"Select R4 Cheat Database", nil)
+#define NSSTRING_TITLE_OPEN_CHEAT_DB_PANEL			NSLocalizedString(@"Open Cheat Database", nil)
 #define NSSTRING_TITLE_SELECT_ARM7_IMAGE_PANEL		NSLocalizedString(@"Select ARM7 BIOS Image", nil)
 #define NSSTRING_TITLE_SELECT_ARM9_IMAGE_PANEL		NSLocalizedString(@"Select ARM9 BIOS Image", nil)
 #define NSSTRING_TITLE_SELECT_FIRMWARE_IMAGE_PANEL	NSLocalizedString(@"Select Firmware Image", nil)
@@ -42,12 +42,14 @@
 
 #define NSSTRING_TITLE_EXECUTE_CONTROL				NSLocalizedString(@"Execute", nil)
 #define NSSTRING_TITLE_PAUSE_CONTROL				NSLocalizedString(@"Pause", nil)
-#define NSSTRING_TITLE_DISABLE_SPEED_LIMIT			NSLocalizedString(@"Disable Speed Limit", nil)
-#define NSSTRING_TITLE_ENABLE_SPEED_LIMIT			NSLocalizedString(@"Enable Speed Limit", nil)
+#define NSSTRING_TITLE_MENU_DISABLE_SPEED_LIMIT     NSLocalizedString(@"Disable Speed Limiter", nil)
+#define NSSTRING_TITLE_MENU_ENABLE_SPEED_LIMIT      NSLocalizedString(@"Enable Speed Limiter", nil)
+#define NSSTRING_TITLE_TOOLBAR_DISABLE_SPEED_LIMITER NSLocalizedString(@"Disable Limiter", nil)
+#define NSSTRING_TITLE_TOOLBAR_ENABLE_SPEED_LIMITER NSLocalizedString(@"Enable Limiter", nil)
 #define NSSTRING_TITLE_DISABLE_AUTO_FRAME_SKIP		NSLocalizedString(@"Disable Auto Frame Skip", nil)
 #define NSSTRING_TITLE_ENABLE_AUTO_FRAME_SKIP		NSLocalizedString(@"Enable Auto Frame Skip", nil)
-#define NSSTRING_TITLE_DISABLE_CHEATS				NSLocalizedString(@"Disable Cheats", nil)
-#define NSSTRING_TITLE_ENABLE_CHEATS				NSLocalizedString(@"Enable Cheats", nil)
+#define NSSTRING_TITLE_DISABLE_CHEATS				NSLocalizedString(@"Disable Cheat System", nil)
+#define NSSTRING_TITLE_ENABLE_CHEATS				NSLocalizedString(@"Enable Cheat System", nil)
 #define NSSTRING_TITLE_DISABLE_HUD					NSLocalizedString(@"Disable HUD", nil)
 #define NSSTRING_TITLE_ENABLE_HUD					NSLocalizedString(@"Enable HUD", nil)
 #define NSSTRING_TITLE_EXIT_FULL_SCREEN				NSLocalizedString(@"Exit Full Screen", nil)
@@ -56,8 +58,16 @@
 #define NSSTRING_TITLE_SHOW_STATUS_BAR				NSLocalizedString(@"Show Status Bar", nil)
 #define NSSTRING_TITLE_HIDE_TOOLBAR					NSLocalizedString(@"Hide Toolbar", nil)
 #define NSSTRING_TITLE_SHOW_TOOLBAR					NSLocalizedString(@"Show Toolbar", nil)
-#define NSSTRING_TITLE_SPEED_1X						NSLocalizedString(@"Speed 1x", nil)
-#define NSSTRING_TITLE_SPEED_2X						NSLocalizedString(@"Speed 2x", nil)
+#define NSSTRING_TITLE_SPEED_1X                     NSLocalizedString(@"Speed 1x", nil)
+#define NSSTRING_TITLE_SPEED_2X                     NSLocalizedString(@"Speed 2x", nil)
+#define NSSTRING_TITLE_SPEED_3X                     NSLocalizedString(@"Speed 3x", nil)
+#define NSSTRING_TITLE_SPEED_4X                     NSLocalizedString(@"Speed 4x", nil)
+#define NSSTRING_TITLE_SPEED_5X                     NSLocalizedString(@"Speed 5x", nil)
+#define NSSTRING_TITLE_SPEED_6X                     NSLocalizedString(@"Speed 6x", nil)
+#define NSSTRING_TITLE_SPEED_7X                     NSLocalizedString(@"Speed 7x", nil)
+#define NSSTRING_TITLE_SPEED_8X                     NSLocalizedString(@"Speed 8x", nil)
+#define NSSTRING_TITLE_SPEED_9X                     NSLocalizedString(@"Speed 9x", nil)
+#define NSSTRING_TITLE_SPEED_10X                    NSLocalizedString(@"Speed 10x", nil)
 #define NSSTRING_TITLE_SLOT_NUMBER					NSLocalizedString(@"Slot %ld", nil)
 
 #define NSSTRING_TITLE_TECH_SUPPORT_WINDOW_TITLE	NSLocalizedString(@"Support Request Form", nil)
@@ -106,7 +116,7 @@
 #define NSSTRING_STATUS_HUD_ENABLED					NSLocalizedString(@"HUD enabled.", nil)
 #define NSSTRING_STATUS_VOLUME						NSLocalizedString(@"Volume: %1.1f%%", nil)
 #define NSSTRING_STATUS_NO_ROM_LOADED				NSLocalizedString(@"No ROM loaded.", nil)
-#define NSSTRING_STATUS_SIZE_BYTES					NSLocalizedString(@"%i bytes", nil)
+#define NSSTRING_STATUS_SIZE_BYTES					NSLocalizedString(@"%llu bytes", nil)
 
 #define NSSTRING_STATUS_EMULATION_NOT_RUNNING		NSLocalizedString(@"Emulation is not running.", nil)
 #define NSSTRING_STATUS_SLOT1_UNKNOWN_STATE			NSLocalizedString(@"Unknown state.", nil)
@@ -133,6 +143,16 @@
 #define NSSTRING_STATUS_NO_GBA_SRAM_CHOSEN			NSLocalizedString(@"No GBA SRAM chosen.", nil)
 #define NSSTRING_STATUS_NO_GBA_SRAM_FOUND			NSLocalizedString(@"No GBA SRAM found.", nil)
 
+#define NSSTRING_STATUS_REPLAY_LOADING              NSLocalizedString(@"Loading replay...", nil)
+#define NSSTRING_STATUS_REPLAY_LOADED               NSLocalizedString(@"Replay loaded successfully.", nil)
+#define NSSTRING_STATUS_REPLAY_LOADING_FAILED       NSLocalizedString(@"Replay loading failed!", nil)
+#define NSSTRING_STATUS_REPLAY_RECORDING_STARTED    NSLocalizedString(@"Replay recording started.", nil)
+#define NSSTRING_STATUS_REPLAY_CREATION_FAILED      NSLocalizedString(@"Replay creation failed!", nil)
+#define NSSTRING_STATUS_REPLAY_STOPPED              NSLocalizedString(@"Replay stopped.", nil)
+
+#define NSSTRING_STATUS_SOUND_MUTED                 NSLocalizedString(@"Sound muted.", nil)
+#define NSSTRING_STATUS_SOUND_UNMUTED               NSLocalizedString(@"Sound unmuted.", nil)
+
 #define NSSTRING_DISPLAYMODE_MAIN					NSLocalizedString(@"Main", nil)
 #define NSSTRING_DISPLAYMODE_TOUCH					NSLocalizedString(@"Touch", nil)
 #define NSSTRING_DISPLAYMODE_DUAL					NSLocalizedString(@"Dual Screen", nil)
@@ -148,7 +168,14 @@
 #define NSSTRING_INPUTPREF_MIC_AUDIO_FILE_NONE_SELECTED	NSLocalizedString(@"No audio file selected.", nil)
 #define NSSTRING_INPUTPREF_MIC_WHITE_NOISE			NSLocalizedString(@"White Noise", nil)
 #define NSSTRING_INPUTPREF_MIC_SINE_WAVE			NSLocalizedString(@"%1.1f Hz Sine Wave", nil)
-#define NSSTRING_INPUTPREF_SPEED_SCALAR				NSLocalizedString(@"%1.2fx Speed", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_HOLD        NSLocalizedString(@"Hold for %1.2fx speed", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_LATCH_SINGLE NSLocalizedString(@"Latch speed to %1.2fx", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_LATCH_LIST_1 NSLocalizedString(@"Latch speed to %1.1fx/1x", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_LATCH_LIST_2 NSLocalizedString(@"Latch speed to %1.1fx/%1.1fx/1x", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_LATCH_LIST_3 NSLocalizedString(@"Latch speed to %1.1fx/%1.1fx/%1.1fx/1x", nil)
+#define NSSTRING_INPUTPREF_SPEED_SCALAR_LATCH_LIST_4 NSLocalizedString(@"Latch speed to %1.1fx/%1.1fx/%1.1fx/%1.1fx/1x", nil)
+#define NSSTRING_INPUTPREF_SPEED_ERROR_INPUT_MODE   NSLocalizedString(@"ERROR: Unknown input mode.", nil)
+#define NSSTRING_INPUTPREF_SPEED_ERROR_INVALID_LIST_COUNT NSLocalizedString(@"ERROR: Invalid list count.", nil)
 #define NSSTRING_INPUTPREF_GPU_STATE_ALL_MAIN		NSLocalizedString(@"Main GPU - All Layers", nil)
 #define NSSTRING_INPUTPREF_GPU_STATE_ALL_SUB		NSLocalizedString(@"Sub GPU - All Layers", nil)
 
@@ -183,9 +210,13 @@
 #define MAX_VOLUME									100.0f
 #define MAX_BRIGHTNESS								100.0f
 
+#define MAX_FIXED_FRAMESKIP_VALUE					255
+
 #define CHEAT_DESCRIPTION_LENGTH					1024
 
 #define WINDOW_STATUS_BAR_HEIGHT					24		// Height of an emulation window status bar in pixels.
+
+#define DS_FRAMES_PER_SECOND						59.8261 // Number of DS frames per second.
 
 //#define SPU_SAMPLE_RATE								(44100.0 * DS_FRAMES_PER_SECOND / 60.0)	// Samples per second
 #define SPU_SAMPLE_RATE								44100.0	// Samples per second
@@ -212,6 +243,13 @@
 #define RUMBLE_ITERATIONS_RUMBLE_PAK				2
 #define RUMBLE_ITERATIONS_ENABLE					1
 #define RUMBLE_ITERATIONS_TEST						3
+
+enum
+{
+	APP_APPEARANCEMODE_AUTOMATIC                    = 0,
+	APP_APPEARANCEMODE_LIGHT                        = 1,
+	APP_APPEARANCEMODE_DARK                         = 2
+};
 
 enum
 {
@@ -246,7 +284,8 @@ enum
 
 enum
 {
-	ROMSAVETYPE_AUTOMATIC							= 0
+	ROMSAVETYPE_UNASSIGNED                          = -1,
+	ROMSAVETYPE_AUTOMATIC                           = 0
 };
 
 enum
@@ -296,37 +335,23 @@ enum
 
 enum
 {
-	CHEAT_TYPE_INTERNAL								= 0,
-	CHEAT_TYPE_ACTION_REPLAY						= 1,
-	CHEAT_TYPE_CODE_BREAKER							= 2
-};
-
-enum
-{
-	CHEATSEARCH_SEARCHSTYLE_EXACT_VALUE				= 0,
-	CHEATSEARCH_SEARCHSTYLE_COMPARATIVE				= 1
-};
-
-enum
-{
-	CHEATSEARCH_COMPARETYPE_GREATER_THAN			= 0,
-	CHEATSEARCH_COMPARETYPE_LESSER_THAN				= 1,
-	CHEATSEARCH_COMPARETYPE_EQUALS_TO				= 2,
-	CHEATSEARCH_COMPARETYPE_NOT_EQUALS_TO			= 3
-};
-
-enum
-{
 	CHEATSEARCH_UNSIGNED							= 0,
 	CHEATSEARCH_SIGNED								= 1
 };
 
-enum
+enum SpeedLimitInputMode
 {
-	CHEATEXPORT_ERROR_FILE_NOT_FOUND				= 1,
-	CHEATEXPORT_ERROR_WRONG_FILE_FORMAT				= 2,
-	CHEATEXPORT_ERROR_SERIAL_NOT_FOUND				= 3,
-	CHEATEXPORT_ERROR_EXPORT_FAILED					= 4
+	SpeedLimitInputMode_Hold                        = 0,
+	SpeedLimitInputMode_LatchSingle                 = 1,
+	SpeedLimitInputMode_LatchList                   = 2
+};
+
+enum SpeedLimitInputList
+{
+	SpeedLimitInputList1                            = 0,
+	SpeedLimitInputList2                            = 1,
+	SpeedLimitInputList3                            = 2,
+	SpeedLimitInputList4                            = 3
 };
 
 /*
@@ -345,7 +370,8 @@ enum
 	MESSAGE_SET_EMULATION_FLAGS,
 	
 	// Video Messages
-	MESSAGE_FETCH_AND_PUSH_VIDEO,
+	MESSAGE_FETCH_ONLY,
+	MESSAGE_FETCH_AND_PERFORM_ACTIONS,
 	MESSAGE_RECEIVE_GPU_FRAME,
 	MESSAGE_CHANGE_VIEW_PROPERTIES,
 	MESSAGE_REDRAW_VIEW,
@@ -385,4 +411,27 @@ enum
 {
 	PADDLE_CONTROL_RELATIVE = 0,
 	PADDLE_CONTROL_DIRECT
+};
+
+enum
+{
+	GPUClientFetchObjectIDMask_MultiDisplayView = (1 << 0),
+	GPUClientFetchObjectIDMask_Async            = (1 << 1),
+	GPUClientFetchObjectIDMask_DisplayLink      = (1 << 2),
+	GPUClientFetchObjectIDMask_OpenGL           = (1 << 3),
+	GPUClientFetchObjectIDMask_Metal            = (1 << 4),
+	GPUClientFetchObjectIDMask_macOS            = (1 << 5),
+	GPUClientFetchObjectIDMask_OpenEmu          = (1 << 6)
+};
+
+enum
+{
+	GPUClientFetchObjectID_Default                 = 0,
+	GPUClientFetchObjectID_GenericMultiDisplayView = GPUClientFetchObjectIDMask_MultiDisplayView,
+	GPUClientFetchObjectID_GenericAsync            = GPUClientFetchObjectIDMask_Async,
+	GPUClientFetchObjectID_GenericOpenGL           = GPUClientFetchObjectIDMask_Async | GPUClientFetchObjectIDMask_OpenGL,
+	GPUClientFetchObjectID_MacDisplayLink          = GPUClientFetchObjectIDMask_MultiDisplayView | GPUClientFetchObjectIDMask_Async | GPUClientFetchObjectIDMask_DisplayLink | GPUClientFetchObjectIDMask_macOS,
+	GPUClientFetchObjectID_MacOpenGL               = GPUClientFetchObjectIDMask_MultiDisplayView | GPUClientFetchObjectIDMask_Async | GPUClientFetchObjectIDMask_DisplayLink | GPUClientFetchObjectIDMask_macOS | GPUClientFetchObjectIDMask_OpenGL,
+	GPUClientFetchObjectID_MacMetal                = GPUClientFetchObjectIDMask_MultiDisplayView | GPUClientFetchObjectIDMask_Async | GPUClientFetchObjectIDMask_DisplayLink | GPUClientFetchObjectIDMask_macOS | GPUClientFetchObjectIDMask_Metal,
+	GPUClientFetchObjectID_OpenEmu                 = GPUClientFetchObjectIDMask_Async | GPUClientFetchObjectIDMask_OpenGL | GPUClientFetchObjectIDMask_OpenEmu
 };

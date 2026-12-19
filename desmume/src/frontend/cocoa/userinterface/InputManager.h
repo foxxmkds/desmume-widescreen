@@ -1,5 +1,5 @@
 /*
-	Copyright (C) 2013-2017 DeSmuME Team
+	Copyright (C) 2013-2026 DeSmuME Team
 
 	This file is free software: you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -16,7 +16,6 @@
  */
 
 #import <Cocoa/Cocoa.h>
-#include <libkern/OSAtomic.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <ForceFeedback/ForceFeedback.h>
 
@@ -32,6 +31,7 @@
 
 #include "../audiosamplegenerator.h"
 #include "../ClientInputHandler.h"
+#include "../utilities.h"
 
 struct ClientCommandAttributes;
 struct ClientInputDeviceProperties;
@@ -82,7 +82,7 @@ typedef std::unordered_map<int32_t, std::string> KeyboardKeyNameMap; // Key = Ke
 	BOOL isForceFeedbackEnabled;
 	
 	NSRunLoop *runLoop;
-	OSSpinLock spinlockRunLoop;
+	apple_unfairlock_t _unfairlockRunLoop;
 }
 
 @property (retain) InputHIDManager *hidManager;
@@ -127,8 +127,9 @@ void HandleQueueValueAvailableCallback(void *inContext, IOReturn inResult, void 
 	NSRunLoop *runLoop;
 	NSArrayController *deviceListController;
 	id<InputHIDManagerTarget> target;
+	uint32_t _pmAssertionID;
 	
-	OSSpinLock spinlockRunLoop;
+	apple_unfairlock_t _unfairlockRunLoop;
 }
 
 @property (retain) NSArrayController *deviceListController;
@@ -138,6 +139,7 @@ void HandleQueueValueAvailableCallback(void *inContext, IOReturn inResult, void 
 @property (retain) NSRunLoop *runLoop;
 
 - (id) initWithInputManager:(InputManager *)theInputManager;
+- (void) reportUserActivity;
 
 @end
 
@@ -189,6 +191,7 @@ void HandleDeviceRemovalCallback(void *inContext, IOReturn inResult, void *inSen
 
 - (ClientCommandAttributes) mappedCommandAttributesOfDeviceCode:(const char *)deviceCode elementCode:(const char *)elementCode;
 - (void) setMappedCommandAttributes:(const ClientCommandAttributes *)cmdAttr deviceCode:(const char *)deviceCode elementCode:(const char *)elementCode;
+- (void) setMappedCommandAttributeIntValue:(const ClientCommandAttributes &)cmdAttr index:(NSInteger)index value:(int32_t)value;
 - (void) updateInputSettingsSummaryInDeviceInfoDictionary:(NSMutableDictionary *)deviceInfo commandTag:(const char *)commandTag;
 
 - (OSStatus) loadAudioFileUsingPath:(NSString *)filePath;
@@ -220,7 +223,7 @@ void ClientCommandSaveEmuSaveStateSlot(const ClientCommandAttributes &cmdAttr, v
 void ClientCommandCopyScreen(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
 void ClientCommandRotateDisplayRelative(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
 void ClientCommandToggleAllDisplays(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
-void ClientCommandHoldToggleSpeedScalar(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
+void ClientCommandSetSpeedScalar(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
 void ClientCommandToggleSpeedLimiter(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
 void ClientCommandToggleAutoFrameSkip(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
 void ClientCommandToggleCheats(const ClientCommandAttributes &cmdAttr, void *dispatcherObject);
@@ -240,6 +243,7 @@ private:
 	
 public:
 	MacInputDevicePropertiesEncoder();
+	virtual ~MacInputDevicePropertiesEncoder() {}
 	
 	virtual ClientInputDeviceProperties EncodeKeyboardInput(const int32_t keyCode, bool keyPressed);
 	virtual ClientInputDeviceProperties EncodeMouseInput(const int32_t buttonNumber, float touchLocX, float touchLocY, bool buttonPressed);
