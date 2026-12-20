@@ -17,31 +17,61 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
+#include <cstdint>
 
 #include "avout_x264.h"
 
-AVOutX264::AVOutX264() {
+const char* const* AVOutX264::getArgv(const char* fname) {
+	if (!fname || strlen(fname) >= sizeof(this->filename)) {
+		return NULL;
+	}
+	strncpy(this->filename, fname, sizeof(this->filename));
+	// x264 supports BGRA directly with lossless RGB output, including
+	// builds without libswscale. Keep the legacy RGB-to-I444 path intact.
+	const bool bgra = type() == TYPE_VIDEO_BGRA;
 	const char* const args[] = {
 		"x264",
 		"--qp", "0",
 		"--demuxer", "raw",
-		"--input-csp", "rgb",
+		"--input-csp", bgra ? "bgra" : "rgb",
 		"--input-depth", "8",
-		"--input-res", "256x384",
+		"--input-res", bgra ? this->resolution : "256x384",
 		"--fps", "60",
-		"--output-csp", "i444",
+		"--output-csp", bgra ? "rgb" : "i444",
 		"-o", this->filename,
 		"-",
 		NULL
 	};
 	memcpy(this->args, args, sizeof(args));
-}
-
-const char* const* AVOutX264::getArgv(const char* fname) {
-	if (strlen(fname) >= sizeof(this->filename)) {
-		return NULL;
-	}
-	strncpy(this->filename, fname, sizeof(this->filename));
 	return this->args;
 }
+
+#ifdef HAVE_GTK_LUA_HUD
+bool AVOutX264::beginBGRA(const char* fname, size_t width, size_t height) {
+	if (isRecording() || !fname || !width || !height || width > SIZE_MAX / height / sizeof(u32))
+		return false;
+	captureWidth = width;
+	captureHeight = height;
+	snprintf(resolution, sizeof(resolution), "%zux%zu", width, height);
+	if (begin(fname))
+		return true;
+	end();
+	return false;
+}
+
+bool AVOutX264::updateBGRA(const u32* pixels, size_t width, size_t height) {
+	if (!isRecordingBGRA())
+		return false;
+	if (pixels && width == captureWidth && height == captureHeight && writeBGRA(pixels, width * height))
+		return true;
+	end();
+	return false;
+}
+
+void AVOutX264::end() {
+	AVOutPipeBase::end();
+	captureWidth = captureHeight = 0;
+}
+#endif
 

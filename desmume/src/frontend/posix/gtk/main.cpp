@@ -680,6 +680,22 @@ static void ToggleFullscreen(GSimpleAction *action, GVariant *parameter, gpointe
 }
 
 
+#ifdef HAVE_GTK_LUA_HUD
+static void StopHudRecording(const char *reason)
+{
+    avout_x264.end();
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "record_x264")), TRUE);
+    g_printerr("%s\n", reason);
+    UpdateStatusBar(reason);
+}
+
+static void CheckHudRecording()
+{
+    if (avout_x264.isRecordingBGRA() && !gtk_lua_hud::active())
+        StopHudRecording("Video recording stopped because the Lua HUD stopped.");
+}
+#endif
+
 static int Open(const char *filename)
 {
     int res;
@@ -688,6 +704,7 @@ static int Open(const char *filename)
     if(res > 0) {
 #ifdef HAVE_GTK_LUA_HUD
         gtk_lua_hud::start(g_getenv("DESMUME_LUA_HUD"));
+        CheckHudRecording();
 #endif
         LoadSaveStateInfo();
         g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "cheatlist")), TRUE);
@@ -1025,6 +1042,19 @@ static void SaveStateDialog(GSimpleAction *action, GVariant *parameter, gpointer
     g_object_unref(pFileSelection);
 }
 
+static bool BeginVideoRecording(const char *path)
+{
+#ifdef HAVE_GTK_LUA_HUD
+    if (gtk_lua_hud::active()) {
+        // A newly selected GPU scale may still be pending while paused.
+        size_t width, height;
+        gtk3gpuEvent->GetFramebufferDimensions(width, height);
+        return avout_x264.beginBGRA(path, width, height * 2);
+    }
+#endif
+    return avout_x264.begin(path);
+}
+
 static void RecordAV_x264(GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
     GtkFileFilter *pFilter_mkv, *pFilter_mp4, *pFilter_any;
@@ -1062,7 +1092,7 @@ static void RecordAV_x264(GSimpleAction *action, GVariant *parameter, gpointer u
         GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(pFileSelection));
         gchar *sPath = g_file_get_path(file);
 
-        if(avout_x264.begin(sPath)) {
+        if(BeginVideoRecording(sPath)) {
             g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "record_x264")), FALSE);
         } else {
             GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
@@ -1247,6 +1277,7 @@ static void Reset(GSimpleAction *action, GVariant *parameter, gpointer user_data
     NDS_Reset();
 #ifdef HAVE_GTK_LUA_HUD
     gtk_lua_hud::start(g_getenv("DESMUME_LUA_HUD"));
+    CheckHudRecording();
 #endif
     RedrawScreen();
     if (shouldBeRunning) {
@@ -1634,8 +1665,12 @@ static void RedrawScreen()
 	// Paint only on a fresh BGRA copy. Paused redraws reuse this buffer.
 	if (hudVideoPending)
 	{
-		gtk_lua_hud::paint((u8 *)video->GetSrcBufferPtr(), video->GetSrcWidth(), video->GetSrcHeight() / 2);
+		u32 *pixels = video->GetSrcBufferPtr();
+		const size_t width = video->GetSrcWidth(), height = video->GetSrcHeight();
+		gtk_lua_hud::paint((u8 *)pixels, width, height / 2);
 		hudVideoPending = false;
+		if (avout_x264.isRecordingBGRA() && !avout_x264.updateBGRA(pixels, width, height))
+			StopHudRecording("Video recording stopped because the resolution changed or x264 failed.");
 	}
 #endif
 	
@@ -2888,6 +2923,7 @@ static void EmulateFrame()
 #ifdef HAVE_GTK_LUA_HUD
     // Run after NDS_exec, including cycles skipped by the video frontend.
     gtk_lua_hud::afterFrame();
+    CheckHudRecording();
     if (hudVideoPending)
         RedrawScreen();
 #endif
@@ -4412,8 +4448,8 @@ void Gtk3GPUEventHandler::DidFrameEnd(bool isFrameSkipped, const NDSDisplayInfo 
 	
 	slock_lock(this->_mutexFramebufferPage[this->_latestBufferIndex]);
 	
-	// TODO: Video file writes only work on fixed 16-bit buffers at the native-size only.
-	// This currently does not work on custom-sized buffers or any 32-bit color format.
+	// Legacy 16-bit recording only. BGRA capture ignores this update and
+	// receives its one frame in RedrawScreen after Lua has painted.
 	avout_x264.updateVideo(latestDisplayInfo.masterNativeBuffer16);
 	
 	this->VideoFetchLock();

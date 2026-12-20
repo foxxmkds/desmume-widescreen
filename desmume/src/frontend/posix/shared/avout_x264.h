@@ -22,12 +22,25 @@
 
 class AVOutX264 : public AVOutPipeBase {
 public:
-	AVOutX264();
+#ifdef HAVE_GTK_LUA_HUD
+	bool beginBGRA(const char* fname, size_t width, size_t height);
+	bool isRecordingBGRA() { return isRecording() && type() == TYPE_VIDEO_BGRA; }
+	bool updateBGRA(const u32* pixels, size_t width, size_t height);
+	void end() override;
+#endif
 protected:
-	Type type() { return TYPE_VIDEO; }
-	const char* const* getArgv(const char* fname);
+#ifdef HAVE_GTK_LUA_HUD
+	Type type() override { return captureWidth ? TYPE_VIDEO_BGRA : TYPE_VIDEO; }
+#else
+	Type type() override { return TYPE_VIDEO; }
+#endif
+	const char* const* getArgv(const char* fname) override;
 private:
+#ifdef HAVE_GTK_LUA_HUD
+	size_t captureWidth = 0, captureHeight = 0;
+#endif
 	char filename[1024];
+	char resolution[48];
 	const char* args[19];
 };
 

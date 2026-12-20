@@ -17,6 +17,11 @@
 
 #include <unistd.h>
 #include <cerrno>
+#ifdef HAVE_GTK_LUA_HUD
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#endif
 
 #include "types.h"
 #include "SPU.h"
@@ -40,19 +45,44 @@ bool AVOutPipeBase::begin(const char* fname) {
 		return false;
 	}
 	int pipefd[2];
+#ifdef HAVE_GTK_LUA_HUD
+	// A socket lets the HUD writer suppress SIGPIPE per send, without
+	// changing signal handling for the emulator or the other recorders.
+	if (this->type() == TYPE_VIDEO_BGRA) {
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, pipefd) < 0)
+			return false;
+		// A subsequently started FLAC process must not hold x264 open.
+		if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
+			close(pipefd[0]);
+			close(pipefd[1]);
+			return false;
+		}
+	} else
+#endif
 	if (pipe(pipefd) < 0) {
 		fprintf(stderr, "Fail to open pipe\n");
 		return false;
 	}
 	pid_t pid = fork();
+	if (pid < 0) {
+		close(pipefd[0]);
+		close(pipefd[1]);
+		return false;
+	}
 	if (pid == 0) {
 		close(pipefd[1]);
-		dup2(pipefd[0], STDIN_FILENO);
+		if (dup2(pipefd[0], STDIN_FILENO) < 0)
+			_exit(1);
+		if (pipefd[0] != STDIN_FILENO)
+			close(pipefd[0]);
 		execvp(args[0], (char* const*)args);
 		fprintf(stderr, "Fail to start %s: %d %s\n", args[0], errno, strerror(errno));
 		_exit(1);
 	}
 	close(pipefd[0]);
+#ifdef HAVE_GTK_LUA_HUD
+	this->encoder = pid;
+#endif
 	this->pipe_fd = pipefd[1];
 	this->recording = true;
 	return true;
@@ -61,13 +91,44 @@ bool AVOutPipeBase::begin(const char* fname) {
 void AVOutPipeBase::end() {
 	if (this->recording) {
 		close(this->pipe_fd);
+		this->pipe_fd = -1;
 		this->recording = false;
+#ifdef HAVE_GTK_LUA_HUD
+		if (this->type() == TYPE_VIDEO_BGRA) {
+			// Wait for the encoder to flush the last frame and container.
+			int status;
+			pid_t result;
+			do {
+				result = waitpid(this->encoder, &status, 0);
+			} while (result < 0 && errno == EINTR);
+			if (result < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+				fprintf(stderr, "x264 failed while recording the Lua HUD\n");
+		}
+		this->encoder = -1;
+#endif
 	}
 }
 
 bool AVOutPipeBase::isRecording() {
 	return this->recording;
 }
+
+#ifdef HAVE_GTK_LUA_HUD
+bool AVOutPipeBase::writeBGRA(const u32* pixels, size_t count) {
+	const u8* data = reinterpret_cast<const u8*>(pixels);
+	size_t remaining = count * sizeof(*pixels);
+	while (remaining) {
+		const ssize_t n = send(this->pipe_fd, data, remaining, MSG_NOSIGNAL);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return false;
+		remaining -= n;
+		data += n;
+	}
+	return true;
+}
+#endif
 
 void AVOutPipeBase::updateAudio(void* soundData, int soundLen) {
 	if(!this->recording || this->type() != TYPE_AUDIO) {

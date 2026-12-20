@@ -28,12 +28,18 @@ public:
 	void updateAudio(void* soundData, int soundLen);
 	void updateVideo(const u16* buffer);
 protected:
-	enum Type { TYPE_AUDIO, TYPE_VIDEO };
+	enum Type { TYPE_AUDIO, TYPE_VIDEO, TYPE_VIDEO_BGRA };
 	virtual Type type() = 0;
 	virtual const char* const* getArgv(const char* fname) = 0;
+#ifdef HAVE_GTK_LUA_HUD
+	bool writeBGRA(const u32* pixels, size_t count);
+#endif
 private:
-	bool recording;
-	int pipe_fd;
+	bool recording = false;
+	int pipe_fd = -1;
+#ifdef HAVE_GTK_LUA_HUD
+	int encoder = -1;
+#endif
 };
 
 #endif

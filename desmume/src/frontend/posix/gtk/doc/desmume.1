@@ -171,6 +171,11 @@ set this to the absolute path of a trusted Lua HUD script.
 DeSmuME runs the script whenever a ROM opens or resets.
 Scripts have the standard Lua libraries and can read and write emulated main RAM.
 An unset or empty variable leaves scripting disabled.
+.PP
+Starting video recording while a Lua HUD is active sends both screens
+stacked vertically at the GPU rendering resolution to x264.
+The recording includes the Lua HUD and excludes GTK filters and status overlays.
+Changing resolution or a script error stops the video recording.
 .SH AUTHOR
 desmume was written by DeSmuME team
 (http://sourceforge.net/projects/desmume).
