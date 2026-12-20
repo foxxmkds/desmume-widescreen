@@ -68,13 +68,21 @@ executable('desmume',
 
 if get_option('lua-hud')
   hud_test = executable('test-lua-hud',
-    ['tests/lua-hud.cpp', 'lua-hud-gtk.cpp'],
+    ['tests/lua-hud.cpp', 'lua-hud-gtk.cpp', '../shared/avout_pipe_base.cpp', '../shared/avout_x264.cpp'],
     dependencies: gtk_dependencies,
     include_directories: includes,
+    cpp_args: gtk_cpp_args,
     link_with: libdesmume,
     build_by_default: false,
   )
   test('gtk-lua-hud', hud_test, args: files('tests/lua-hud.lua'))
+  if find_program('x264', required: false).found() and \
+     find_program('ffmpeg', required: false).found() and \
+     find_program('ffprobe', required: false).found()
+    test('gtk-lua-hud-video', find_program('python3'),
+      args: [join_paths(meson.current_source_dir(), 'tests', 'recording.py'), hud_test],
+    )
+  endif
 endif
 
 install_data('org.desmume.DeSmuME.desktop', install_dir: join_paths(get_option('datadir'), 'applications'))

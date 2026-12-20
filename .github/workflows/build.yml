@@ -16,7 +16,7 @@ jobs:
       - name: install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config libsdl2-dev libglib2.0-dev libpcap-dev zlib1g-dev libgtk-3-dev libagg-dev liblua5.4-dev
+          sudo apt-get install -y meson ninja-build pkg-config libsdl2-dev libglib2.0-dev libpcap-dev zlib1g-dev libgtk-3-dev libagg-dev liblua5.4-dev x264 ffmpeg
 
       - name: Run standalone Lua HUD renderer test
         run: |
@@ -47,7 +47,7 @@ jobs:
         run: |
           meson setup build-on desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=true -Dtexture-packs=true -Dlua-hud=true
           ninja -C build-on
-          meson test -C build-on --print-errorlogs gtk-lua-hud
+          meson test -C build-on --print-errorlogs gtk-lua-hud gtk-lua-hud-video
 
       - name: meson (texture-packs=false)
         run: |
