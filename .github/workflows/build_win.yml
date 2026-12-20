@@ -42,6 +42,20 @@ jobs:
           test-texture-pack.exe
           del /Q *.obj test-texture-pack.exe
 
+      - name: Test vector Lua HUD with bundled Lua 5.1 and AGG
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir hud-test
+          cd hud-test
+          set SRC=..\desmume\src
+          set AGG=%SRC%\frontend\windows\agg
+          cl /nologo /TC /D_CRT_SECURE_NO_WARNINGS /c %SRC%\lua\*.c || exit /b 1
+          cl /nologo /std:c++14 /EHsc /I%SRC% /I%SRC%\lua /I%AGG%\include ^
+            ..\tools\test_lua_hud.cpp *.obj %AGG%\src\agg_arc.cpp %AGG%\src\agg_vcgen_stroke.cpp ^
+            %AGG%\src\agg_rounded_rect.cpp %AGG%\src\agg_trans_affine.cpp /Fe:check.exe || exit /b 1
+          check.exe
+
       - name: Build solution
         run: |
           SET CL=-Wno-c++11-narrowing
