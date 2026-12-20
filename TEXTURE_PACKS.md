@@ -1,10 +1,102 @@
-# Texture packs for the software renderer
+# Texture Packs Guide
 
-This extension lets the software rasterizer export decoded 3D textures and load higher-resolution replacements. It leaves the game image, texture coordinates and emulated texture memory intact. It does not replace 2D screen graphics or change the output resolution.
+Replace 3D textures in DeSmuME WiDeScreen with your own higher-resolution PNGs — without modifying your game file or touching 2D screen graphics, texture coordinates, emulated texture memory, or save states.
 
-The portable implementation uses DeSmuME's bundled `libretro-common` (`rpng`, `rhash`, `file_path`, `retro_stat`) and `zlib`. **No `libpng` or `GLib` dependency is required.**
+![How a DeSmuME texture pack works](docs/texture-pack-example.png)
 
-## Build
+---
+
+## Player & artist guide
+
+### 1. Set DeSmuME to `SoftRasterizer`
+
+Texture packs run inside DeSmuME’s software 3D renderer (**SoftRasterizer**). It is usually the default already, but if you switched to OpenGL, change it back:
+
+| Platform | Menu path |
+| --- | --- |
+| **Windows** | `Config` → `3D Settings` → **3D Rendering Engine** → `SoftRasterizer` → `OK` |
+| **Linux (GTK)** | `Config` → `Graphics settings` → `SoftRasterizer` |
+| **Linux (CLI)** | Pass `--3d-engine=1` when launching `desmume-cli` |
+| **macOS (`DeSmuME.app`, `1.2.0-rc1`)** | `Emulation` → `Show 3D Rendering Settings...` → **3D Rendering Engine** → `SoftRasterizer` |
+
+> OpenGL rendering bypasses texture packs.
+
+### 2. Dump and load a texture pack
+
+Both `NDS_TEXTURE_DUMP` and `NDS_TEXTURE_PACK` must point to an **existing full (absolute) folder path**.
+
+#### Windows (PowerShell)
+
+Open PowerShell in the folder containing `DeSmuME-VS2022-x64-Release.exe`:
+
+```powershell
+# Step 1: Dump original 3D textures from the scene you play
+mkdir C:\desmume\dumps
+$env:NDS_TEXTURE_DUMP = "C:\desmume\dumps"
+.\DeSmuME-VS2022-x64-Release.exe
+
+# Step 2: After saving your edited PNGs into C:\desmume\my-pack
+Remove-Item Env:NDS_TEXTURE_DUMP -ErrorAction SilentlyContinue
+$env:NDS_TEXTURE_PACK = "C:\desmume\my-pack"
+.\DeSmuME-VS2022-x64-Release.exe
+```
+
+#### Linux (GTK or CLI)
+
+```sh
+# Step 1: Dump original 3D textures
+mkdir -p ~/desmume-dumps
+NDS_TEXTURE_DUMP="$HOME/desmume-dumps" ./gtk/desmume
+# (or with CLI: NDS_TEXTURE_DUMP="$HOME/desmume-dumps" ./cli/desmume-cli --3d-engine=1 "/path/to/game.nds")
+
+# Step 2: Load your replacement PNGs
+NDS_TEXTURE_PACK="$HOME/desmume-my-pack" ./gtk/desmume
+# (or with CLI: NDS_TEXTURE_PACK="$HOME/desmume-my-pack" ./cli/desmume-cli --3d-engine=1 "/path/to/game.nds")
+```
+
+#### macOS
+
+On `1.1.1`, macOS texture pack support ships in the `libdesmume.dylib` shared library (see [macOS (shared library)](#macos-shared-library) below). For the ready-to-run **`DeSmuME.app`** desktop app with built-in texture packs, download the [`1.2.0-rc1` pre-release](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.2.0-rc1) and launch it from Terminal:
+
+```sh
+mkdir -p ~/desmume-dumps
+NDS_TEXTURE_DUMP="$HOME/desmume-dumps" /Applications/DeSmuME.app/Contents/MacOS/DeSmuME
+
+NDS_TEXTURE_PACK="$HOME/desmume-my-pack" /Applications/DeSmuME.app/Contents/MacOS/DeSmuME
+```
+
+To play with normal stock DS graphics again, launch DeSmuME normally with neither variable set.
+
+### 3. Filename and image rules
+
+Every dumped PNG uses the pattern **`WIDTHxHEIGHT-SHA256.png`**:
+
+- **`WIDTHxHEIGHT`** is the **original DS texture size** (for example `32x32`), *not* the size of your replacement image.
+- **`SHA256`** is a unique lowercase digest computed from the texture’s original palette-expanded, row-major RGBA8 bytes before filtering.
+- **Do not rename the file** when you edit or upscale it.
+
+| Rule | Limit / behavior |
+| --- | --- |
+| Allowed scales | Uniform **`2×`, `4×`, `8×`, `16×`, or `32×`** on both width and height |
+| Max image size | **`4096 × 4096` px** (and **`64 MiB`** max PNG file size) |
+| Total memory budget | **`256 MiB`** across resident decoded replacements |
+| Transparency | Keep transparent cutouts and the exact layout of shared texture sheets |
+| Filtering | Upscaled opaque areas use bilinear filtering while preserving transparent edges |
+| Missing or invalid file | Safely falls back to stock rendering |
+
+Different palettes can select different replacements. Two surfaces sharing a key receive the same image. Capture mode creates files exclusively and never overwrites existing names.
+
+### 4. Troubleshooting
+
+- **Nothing dumps or loads:** Double-check that DeSmuME is set to **SoftRasterizer** (not OpenGL) and that the folder already exists and uses a **full path** (`C:\...`, `/Users/...`, `/home/...`).
+- **Edited PNG doesn't update in-game:** Close and restart DeSmuME — texture packs are loaded when the texture is first prepared, not live-reloaded.
+- **One texture stays low-res:** Check stderr/terminal output for `[texture-pack] skipping <filename> (<reason>)` to see whether size, scale, format, or memory budget caused it to fall back. Loaded matches print `[texture-pack] loaded <filename> at <N>x`.
+
+---
+
+## Building from source & developer reference
+
+The portable implementation uses DeSmuME’s bundled `libretro-common` (`rpng`, `rhash`, `file_path`, `retro_stat`) and `zlib`. **No `libpng` or `GLib` dependency is required.**
 
 Start from the root of this WiDeScreen checkout.
 
@@ -27,7 +119,7 @@ meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
 ninja -C build-interface
 ~~~
 
-This produces `build-interface/libdesmume.dylib`. A host application must load this library and select the software renderer. The native Cocoa Xcode project does not expose this option yet.
+This produces `build-interface/libdesmume.dylib`. A host application must load this library and select the software renderer. On `1.1.1`, the native Cocoa Xcode project does not expose this option yet (it is enabled by default in the [`1.2.0-rc1` pre-release](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.2.0-rc1) on `feature/desmume-upstream-0.9.14`).
 
 ### Windows (Visual Studio 2019 / 2022)
 
@@ -38,7 +130,7 @@ msbuild desmume\src\frontend\windows\DeSmuME.sln /p:configuration="Release" /p:p
 msbuild desmume\src\frontend\interface\windows\DeSmuME_Interface.vcxproj /p:configuration="Release Fastbuild" /p:Platform=x64
 ~~~
 
-## Standalone loader test
+### Standalone loader test
 
 Run the synthetic PNG loader test on macOS or Linux without a game, `libpng`, or `GLib`. The test deliberately reports skipped replacements for invalid size, malformed data, corrupt zlib payload and budget exhaustion before the success message.
 
@@ -63,43 +155,9 @@ c++ -std=c++14 -DHAVE_ZLIB -DHAVE_ZLIB_DEFLATE -Idesmume/src/libretro-common/inc
 rm -rf ./*.o /tmp/tp-test
 ~~~
 
-## Use
+### Format, limits & implementation notes
 
-Use an existing **absolute** directory for each environment variable and choose software rendering in the frontend.
-
-### Linux / macOS
-
-~~~sh
-mkdir -p private-captures
-NDS_TEXTURE_DUMP="$PWD/private-captures" \
-  ./build-textures/cli/desmume-cli --3d-engine=1 "/path/to/game.nds"
-~~~
-
-After creating your replacement PNGs in a separate folder (keeping each original filename):
-
-~~~sh
-NDS_TEXTURE_PACK="$PWD/pack" \
-  ./build-textures/cli/desmume-cli --3d-engine=1 "/path/to/game.nds"
-~~~
-
-### Windows (PowerShell)
-
-~~~powershell
-$env:NDS_TEXTURE_DUMP = "C:\path\to\private-captures"
-.\DeSmuME-VS2022-x64-Release.exe
-
-# Later, to play with replacements:
-Remove-Item Env:NDS_TEXTURE_DUMP
-$env:NDS_TEXTURE_PACK = "C:\path\to\pack"
-.\DeSmuME-VS2022-x64-Release.exe
-~~~
-
-In DeSmuME's 3D settings, select **SoftRasterizer**. Capture mode creates files exclusively and never overwrites existing names. A loaded match prints its key and scale to stderr. Restart to pick up changes. Leave both variables unset for standard rendering. OpenGL rendering bypasses this feature.
-
-## Format and limits
-
-A key has the form `WIDTHxHEIGHT-SHA256.png`. Dimensions describe the original sheet. The lowercase digest covers the palette-expanded, row-major RGBA8 bytes before filtering. The filename stays fixed when an artist edits the replacement. Different palettes can select different replacements. Two surfaces sharing a key receive the same image.
-
-Replacement pixels use a separate 256 MiB budget for resident decoded sheets (and PNG files larger than 64 MiB are skipped). Scale each axis by 2, 4, 8, 16 or 32, up to 4096 pixels per axis. Preserve transparent cutouts and the layout of shared sheets. A missing, malformed, invalid or over-budget sheet falls back to stock rendering. Upscaled opaque areas use bilinear filtering while preserving transparent edges.
-
-This implementation targets little-endian systems (Windows, Linux, macOS). The loader assumes serialized texture preparation and cache eviction, as in this software renderer. It does not include replay instrumentation, a HUD, lighting passes, camera changes or assets.
+- A key has the form `WIDTHxHEIGHT-SHA256.png`. Dimensions describe the original sheet. The lowercase digest covers the palette-expanded, row-major RGBA8 bytes before filtering. The filename stays fixed when an artist edits the replacement.
+- Replacement pixels use a separate 256 MiB budget for resident decoded sheets (and PNG files larger than 64 MiB are skipped). Scale each axis by 2, 4, 8, 16 or 32, up to 4096 pixels per axis.
+- This implementation targets little-endian systems (Windows, Linux, macOS). The loader assumes serialized texture preparation and cache eviction, as in this software renderer.
+- It does not include replay instrumentation, a HUD, lighting passes, camera changes or assets.
