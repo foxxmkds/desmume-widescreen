@@ -117,7 +117,6 @@ extern int displayPostponeType;
 extern DWORD displayPostponeUntil;
 extern bool displayNoPostponeNext;
 
-extern void(*display_invoke_function)(DWORD);
 extern HANDLE display_invoke_ready_event;
 extern HANDLE display_invoke_done_event;
 extern DWORD display_invoke_timeout;
@@ -144,11 +143,7 @@ void SetDisplayNeedsBufferUpdates();
 void GetNdsScreenRect(RECT* r);
 
 void _ServiceDisplayThreadInvocation();
-FORCEINLINE void ServiceDisplayThreadInvocations()
-{
-	if (display_invoke_function)
-		_ServiceDisplayThreadInvocation();
-}
+void ServiceDisplayThreadInvocations();
 
 void UpdateScreenRects();
 void UpdateWndRects(HWND hwnd, RECT* newClientRect = NULL);

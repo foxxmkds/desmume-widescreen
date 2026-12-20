@@ -15,9 +15,11 @@ You should have received a copy of the GNU General Public License
 along with the this software.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Modified 2026-12-19 for WiDeScreen scaling and Lua AVI capture.
+// Modified 2026-12-20 for WiDeScreen scaling, Lua AVI capture and vector overlays.
 #include "display.h"
+#include "lua-hud.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -85,13 +87,12 @@ int displayPostponeType = 0;
 DWORD displayPostponeUntil = ~0;
 bool displayNoPostponeNext = false;
 
-DWORD display_invoke_argument = 0;
-void(*display_invoke_function)(DWORD) = NULL;
+static std::atomic<bool> displayInvokePending(false);
 HANDLE display_invoke_ready_event = INVALID_HANDLE_VALUE;
 HANDLE display_invoke_done_event = INVALID_HANDLE_VALUE;
 DWORD display_invoke_timeout = 500;
 CRITICAL_SECTION display_invoke_handler_cs;
-static void InvokeOnMainThread(void(*function)(DWORD), DWORD argument);
+static bool InvokeLuaOnMainThread();
 
 int scanline_filter_a = 0;
 int scanline_filter_b = 2;
@@ -616,6 +617,17 @@ void Display()
 	}
 }
 
+// Only the main thread touches the Lua bindings' active command list.
+static lua_hud::Frame displayLuaHUD;
+static void DrawLuaHUD()
+{
+	lua_hud::Frame& commands = lua_hud::current();
+	commands.clear();
+	CallRegisteredLuaFunctions(LUACALL_AFTEREMULATIONGUI);
+	if (!commands.empty())
+		std::swap(displayLuaHUD, commands);
+}
+
 // The AVI converter can still be reading the last frame when the next
 // one arrives. Alternate two owned buffers, leaving the GPU pages intact.
 static void CaptureLuaFrame(const NDSDisplayInfo& dispInfo)
@@ -637,6 +649,8 @@ static void CaptureLuaFrame(const NDSDisplayInfo& dispInfo)
 	else
 		ColorspaceConvertBuffer888xTo8888Opaque<false, false>((const u32*)dispInfo.masterCustomBuffer, pixels, width * height);
 
+	// The AVI converter expects RGBA input and does its own red/blue swap.
+	displayLuaHUD.render((u8*)pixels, (int)width, (int)dispInfo.customHeight, (int)(width * sizeof(u32)), false);
 	T_AGG_RGBA target((u8*)pixels, width, height, width * sizeof(u32));
 	target.transformImage(aggDraw.hud->image<T_AGG_PF_BGRA>(), 0, 0, width, height);
 	NDSDisplayInfo aviInfo = dispInfo;
@@ -644,14 +658,41 @@ static void CaptureLuaFrame(const NDSDisplayInfo& dispInfo)
 	DRV_AviVideoUpdate(pixels, aviInfo);
 }
 
+static void CopyVideoForDisplay(const NDSDisplayInfo& dispInfo)
+{
+	WinGPUEvent->VideoFetchLock();
+	video.srcBuffer = (u8*)dispInfo.masterCustomBuffer;
+	video.srcBufferSize = dispInfo.customWidth * dispInfo.customHeight * dispInfo.pixelBytes * 2;
+	if (dispInfo.colorFormat == NDSColorFormat_BGR555_Rev)
+		ColorspaceConvertBuffer555xTo8888Opaque<true, false, BESwapNone>((u16*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u16));
+	else
+		ColorspaceConvertBuffer888xTo8888Opaque<true, false>((u32*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u32));
+	WinGPUEvent->VideoFetchUnlock();
+}
+
+static void BlendDirectDrawHUD(u32* pixels, int width, int height)
+{
+	T_AGG_RGBA target((u8*)pixels, width, height, width * sizeof(u32));
+	target.transformImage(aggDraw.hud->image<T_AGG_PF_RGBA>(), 0, 0, width, height);
+}
+
 static void DoDisplayFrame(bool captureLua)
 {
 	// A display refresh can still be in flight when recording starts.
 	static std::recursive_mutex displayLock;
 	std::lock_guard<std::recursive_mutex> lock(displayLock);
+
+	// A slow script can outlive the display thread's wait. Don't reuse either
+	// drawing buffer until the main thread has left the callback.
+	static bool callbackTimedOut = false;
+	if (callbackTimedOut)
+	{
+		if (!TryEnterCriticalSection(&display_invoke_handler_cs)) return;
+		LeaveCriticalSection(&display_invoke_handler_cs);
+		callbackTimedOut = false;
+	}
+
 	const NDSDisplayInfo& dispInfo = GPU->GetDisplayInfo();
-	video.srcBuffer = (u8*)dispInfo.masterCustomBuffer;
-	video.srcBufferSize = dispInfo.customWidth * dispInfo.customHeight * dispInfo.pixelBytes * 2;
 
 	const bool isRunningDirectDraw = (displayMethod == DISPMETHOD_DDRAW_HW) || (displayMethod == DISPMETHOD_DDRAW_SW);
 	const bool needsVideoFiltering = (video.currentfilter != video.NONE);
@@ -694,15 +735,7 @@ static void DoDisplayFrame(bool captureLua)
 
 	if (isRunningDirectDraw || needsVideoFiltering || needsBacklightApply)
 	{
-		//we have to do a copy here because we're about to draw the OSD onto it. bummer.
-		WinGPUEvent->VideoFetchLock();
-
-		if (dispInfo.colorFormat == NDSColorFormat_BGR555_Rev)
-			ColorspaceConvertBuffer555xTo8888Opaque<true, false, BESwapNone>((u16*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u16));
-		else
-			ColorspaceConvertBuffer888xTo8888Opaque<true, false>((u32*)video.srcBuffer, video.buffer, video.srcBufferSize / sizeof(u32));
-
-		WinGPUEvent->VideoFetchUnlock();
+		CopyVideoForDisplay(dispInfo);
 
 		//some games use the backlight for fading effects
 		const size_t pixCount = video.prefilterWidth * video.prefilterHeight / 2;
@@ -713,6 +746,7 @@ static void DoDisplayFrame(bool captureLua)
 	}
 
 	aggDraw.hud->clear();
+	displayLuaHUD.clear();
 
 	if (needsHUDDrawing)
 	{
@@ -720,12 +754,15 @@ static void DoDisplayFrame(bool captureLua)
 		{
 			if (sthread_isself(display_thread))
 			{
-				InvokeOnMainThread((void(*)(DWORD))
-				CallRegisteredLuaFunctions, LUACALL_AFTEREMULATIONGUI);
+				if (!InvokeLuaOnMainThread())
+				{
+					callbackTimedOut = true;
+					return;
+				}
 			}
 			else
 			{
-				CallRegisteredLuaFunctions(LUACALL_AFTEREMULATIONGUI);
+				DrawLuaHUD();
 			}
 		}
 
@@ -736,12 +773,9 @@ static void DoDisplayFrame(bool captureLua)
 		// draw hud
 		DoDisplay_DrawHud();
 
-		// DirectDraw doesn't support alpha blending, so we must scale and overlay the HUD ourselves.
-		if (isRunningDirectDraw)
-		{
-			T_AGG_RGBA target((u8*)video.buffer, video.prefilterWidth, video.prefilterHeight, video.prefilterWidth * sizeof(u32));
-			target.transformImage(aggDraw.hud->image<T_AGG_PF_RGBA>(), 0, 0, video.prefilterWidth, video.prefilterHeight);
-		}
+		// Preserve the legacy DirectDraw filter order when there is no HD layer.
+		if (isRunningDirectDraw && displayLuaHUD.empty())
+			BlendDirectDrawHUD(video.buffer, video.prefilterWidth, video.prefilterHeight);
 	}
 
 	//apply user's filter
@@ -750,11 +784,25 @@ static void DoDisplayFrame(bool captureLua)
 		video.filter();
 	}
 
+	u32* srcFramebuffer = needsVideoFiltering ? video.filteredbuffer : video.buffer;
+	if (!displayLuaHUD.empty())
+	{
+		// Direct OpenGL upload normally bypasses the BGRA display copy. Never
+		// draw on a GPU page, and rasterize after any output-size filter.
+		if (!useSecondaryVideoBuffer)
+		{
+			CopyVideoForDisplay(dispInfo);
+			useSecondaryVideoBuffer = true;
+		}
+		displayLuaHUD.render((u8*)srcFramebuffer, video.width, video.height / 2, video.width * sizeof(u32), true);
+		if (isRunningDirectDraw)
+			BlendDirectDrawHUD(srcFramebuffer, video.width, video.height);
+	}
+
 	if (isRunningDirectDraw)
 	{
 		gldisplay.kill();
 
-		u32* srcFramebuffer = (needsVideoFiltering) ? (u32*)video.filteredbuffer : (u32*)video.buffer;
 		DD_DoDisplay(srcFramebuffer, video.rotatedwidth(), video.rotatedheight());
 	}
 	else
@@ -763,7 +811,6 @@ static void DoDisplayFrame(bool captureLua)
 
 		if (useSecondaryVideoBuffer)
 		{
-			void* srcFramebuffer = (needsVideoFiltering) ? video.filteredbuffer : video.buffer;
 			OGL_DoDisplay(NDSColorFormat_BGR888_Rev, video.width, video.height, true, dispInfo.bufferIndex, srcFramebuffer, srcHUD);
 		}
 		else
@@ -1061,22 +1108,32 @@ void UpdateWndRects(HWND hwnd, RECT* newClientRect)
 	GapRect.bottom += tbheight;
 }
 
-static void InvokeOnMainThread(void(*function)(DWORD), DWORD argument)
+static bool InvokeLuaOnMainThread()
 {
 	ResetEvent(display_invoke_ready_event);
-	display_invoke_argument = argument;
-	display_invoke_function = function;
+	ResetEvent(display_invoke_done_event);
+	displayInvokePending = true;
 	PostMessage(MainWindow->getHWnd(), WM_CUSTINVOKE, 0, 0); // in case a modal dialog or menu is open
-	SignalObjectAndWait(display_invoke_ready_event, display_invoke_done_event, display_invoke_timeout, FALSE);
-	display_invoke_function = NULL;
+	if (SignalObjectAndWait(display_invoke_ready_event, display_invoke_done_event, display_invoke_timeout, FALSE) == WAIT_OBJECT_0)
+		return true;
+
+	// If we cancel before the callback starts, the cleared HUD is safe to use.
+	// Otherwise the main thread owns it until it releases the handler lock.
+	return displayInvokePending.exchange(false);
 }
+
+void ServiceDisplayThreadInvocations()
+{
+	if (displayInvokePending)
+		_ServiceDisplayThreadInvocation();
+}
+
 void _ServiceDisplayThreadInvocation()
 {
+	if (WaitForSingleObject(display_invoke_ready_event, display_invoke_timeout) != WAIT_OBJECT_0) return;
 	Lock lock(display_invoke_handler_cs);
-	DWORD res = WaitForSingleObject(display_invoke_ready_event, display_invoke_timeout);
-	if (res != WAIT_ABANDONED && display_invoke_function)
-		display_invoke_function(display_invoke_argument);
-	display_invoke_function = NULL;
+	if (!displayInvokePending.exchange(false)) return;
+	DrawLuaHUD();
 	SetEvent(display_invoke_done_event);
 }
 
