@@ -28,6 +28,11 @@ option('frontend-gtk',
   value: true,
   description: 'Enable GTK3 frontend',
 )
+option('lua-hud',
+  type: 'boolean',
+  value: false,
+  description: 'Enable GTK3 Lua HUD scripts (requires libagg and Lua 5.3 or 5.4)',
+)
 option('frontend-gtk2',
   type: 'boolean',
   value: false,

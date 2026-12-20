@@ -69,6 +69,11 @@
 
 #include "filter/videofilter.h"
 
+#ifdef HAVE_GTK_LUA_HUD
+#include "lua-hud-gtk.h"
+static bool hudVideoPending = false;
+#endif
+
 #ifdef GDB_STUB
 	#include "armcpu.h"
 	#include "gdbstub.h"
@@ -681,6 +686,9 @@ static int Open(const char *filename)
     ResetSaveStateTimes();
     res = NDS_LoadROM( filename );
     if(res > 0) {
+#ifdef HAVE_GTK_LUA_HUD
+        gtk_lua_hud::start(g_getenv("DESMUME_LUA_HUD"));
+#endif
         LoadSaveStateInfo();
         g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "cheatlist")), TRUE);
     }
@@ -1237,6 +1245,9 @@ static void Reset(GSimpleAction *action, GVariant *parameter, gpointer user_data
     bool shouldBeRunning = desmume_running();
     Pause(NULL, NULL, NULL);
     NDS_Reset();
+#ifdef HAVE_GTK_LUA_HUD
+    gtk_lua_hud::start(g_getenv("DESMUME_LUA_HUD"));
+#endif
     RedrawScreen();
     if (shouldBeRunning) {
         Launch(NULL, NULL, NULL);
@@ -1618,6 +1629,15 @@ static gboolean ExposeDrawingArea (GtkWidget *widget, GdkEventExpose *event, gpo
 static void RedrawScreen()
 {
 	gtk3gpuEvent->VideoFetchLock();
+
+#ifdef HAVE_GTK_LUA_HUD
+	// Paint only on a fresh BGRA copy. Paused redraws reuse this buffer.
+	if (hudVideoPending)
+	{
+		gtk_lua_hud::paint((u8 *)video->GetSrcBufferPtr(), video->GetSrcWidth(), video->GetSrcHeight() / 2);
+		hudVideoPending = false;
+	}
+#endif
 	
 #ifdef HAVE_LIBAGG
 	const bool needsHUDDisplay = (
@@ -2862,6 +2882,17 @@ static void DoQuit(GSimpleAction *action, GVariant *parameter, gpointer user_dat
 }
 
 
+static void EmulateFrame()
+{
+    desmume_cycle();
+#ifdef HAVE_GTK_LUA_HUD
+    // Run after NDS_exec, including cycles skipped by the video frontend.
+    gtk_lua_hud::afterFrame();
+    if (hudVideoPending)
+        RedrawScreen();
+#endif
+}
+
 gboolean EmuLoop(gpointer data)
 {
     static Uint32 fps_SecStart, next_fps_SecStart, fps_FrameCount, skipped_frames;
@@ -2946,7 +2977,7 @@ gboolean EmuLoop(gpointer data)
         touchpad.click = 0;
     }
 
-    desmume_cycle();    /* Emule ! */
+    EmulateFrame();
 
     _updateDTools();
 
@@ -2959,7 +2990,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
-                desmume_cycle();
+                EmulateFrame();
                 skipped_frames++;
             }
         }
@@ -2972,7 +3003,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
-                desmume_cycle();
+                EmulateFrame();
                 skipped_frames++;
                 // Update next frame time
                 frame_mod3 = (frame_mod3 + 1) % 3;
@@ -2994,7 +3025,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
-                desmume_cycle();
+                EmulateFrame();
                 skipped_frames++;
                 // Update next frame time
                 frame_mod3 = (frame_mod3 + 1) % 3;
@@ -4145,6 +4176,9 @@ common_gtk_main(GApplication *app, gpointer user_data)
 }
 
 static void Teardown() {
+#ifdef HAVE_GTK_LUA_HUD
+    gtk_lua_hud::stop();
+#endif
 #ifdef HAVE_LIBAGG
 	HudSaveLayout();
 #endif
@@ -4394,6 +4428,15 @@ void Gtk3GPUEventHandler::DidFrameEnd(bool isFrameSkipped, const NDSDisplayInfo 
 	this->VideoFetchUnlock();
 	
 	slock_unlock(this->_mutexFramebufferPage[this->_latestBufferIndex]);
+
+#ifdef HAVE_GTK_LUA_HUD
+	// DidFrameEnd runs inside NDS_exec. Wait for Lua before filtering.
+	if (gtk_lua_hud::active())
+	{
+		hudVideoPending = true;
+		return;
+	}
+#endif
 	
 	RedrawScreen();
 }

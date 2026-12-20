@@ -162,6 +162,15 @@ Backspace = LID
 .RE
 .PP
 Desmume accepts joystick events, which can be configured by user.
+.SH ENVIRONMENT
+.TP
+.B DESMUME_LUA_HUD
+In GTK3 builds configured with Meson
+.BR \-Dlua\-hud=true ,
+set this to the absolute path of a trusted Lua HUD script.
+DeSmuME runs the script whenever a ROM opens or resets.
+Scripts have the standard Lua libraries and can read and write emulated main RAM.
+An unset or empty variable leaves scripting disabled.
 .SH AUTHOR
 desmume was written by DeSmuME team
 (http://sourceforge.net/projects/desmume).

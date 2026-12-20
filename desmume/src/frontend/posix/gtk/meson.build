@@ -2,6 +2,7 @@ dep_gtk3 = dependency('gtk+-3.0', version: '>=3.24')
 dep_x11 = dependency('x11')
 
 gtk_dependencies = dependencies + [dep_gtk3, dep_x11]
+gtk_cpp_args = ['-DGTK_DISABLE_DEPRECATED']
 
 gnome = import('gnome')
 
@@ -24,6 +25,16 @@ desmume_src = [
   'main.cpp',
   gresource,
 ]
+
+if get_option('lua-hud')
+  dep_lua = dependency('lua5.4', required: false)
+  if not dep_lua.found()
+    dep_lua = dependency('lua5.3')
+  endif
+  gtk_dependencies += dep_lua
+  gtk_cpp_args += '-DHAVE_GTK_LUA_HUD'
+  desmume_src += 'lua-hud-gtk.cpp'
+endif
 
 if get_option('glx') and dep_gl.found()
   desmume_src += [
@@ -51,9 +62,20 @@ executable('desmume',
   dependencies: gtk_dependencies,
   include_directories: includes,
   link_with: libdesmume,
-  cpp_args: ['-DGTK_DISABLE_DEPRECATED'],
+  cpp_args: gtk_cpp_args,
   install: true,
 )
+
+if get_option('lua-hud')
+  hud_test = executable('test-lua-hud',
+    ['tests/lua-hud.cpp', 'lua-hud-gtk.cpp'],
+    dependencies: gtk_dependencies,
+    include_directories: includes,
+    link_with: libdesmume,
+    build_by_default: false,
+  )
+  test('gtk-lua-hud', hud_test, args: files('tests/lua-hud.lua'))
+endif
 
 install_data('org.desmume.DeSmuME.desktop', install_dir: join_paths(get_option('datadir'), 'applications'))
 install_data('org.desmume.DeSmuME.metainfo.xml', install_dir: join_paths(get_option('datadir'), 'metainfo'))

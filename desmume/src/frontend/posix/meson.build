@@ -20,12 +20,13 @@ dep_gles = dependency('glesv2', required: false)
 dep_openal = dependency('openal', required: get_option('openal'))
 dep_alsa = dependency('alsa', required: false)
 dep_soundtouch = dependency('soundtouch', required: false)
-dep_agg = dependency('libagg', required: false)
+dep_agg = dependency('libagg', required: get_option('lua-hud'))
 dep_fontconfig = dependency('fontconfig', required: false)
 dep_egl = dependency('egl', required: false)
 
-# XXX: something wrong with this one.
-#dep_lua = dependency('lua-5.1', required: false)
+if get_option('lua-hud') and not get_option('frontend-gtk')
+  error('lua-hud requires the GTK3 frontend (-Dfrontend-gtk=true)')
+endif
 
 if get_option('wifi')
   add_global_arguments('-DEXPERIMENTAL_WIFI_COMM', language: ['c', 'cpp'])
@@ -313,14 +314,6 @@ if dep_agg.found()
     '../modules/osd/agg/agg_osd.cpp',
   ]
 endif
-
-# TODO: fix Lua on ¬Windows.
-#if dep_lua.found()
-#  dependencies += dep_lua
-#  libdesmume_src += [
-#    '../../lua-engine.cpp',
-#  ]
-#endif
 
 if get_option('gdb-stub')
   add_global_arguments('-DGDB_STUB', language: ['c', 'cpp'])
