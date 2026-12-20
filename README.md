@@ -4,6 +4,10 @@
 
 Windows display scaling, rotation, touch mapping, OpenGL overlay and AVI recording still need native Windows testing before a `1.2.0` release.
 
+## Draw and record HD Lua overlays
+
+[Try the vector drawing API](LUA_HUD.md) on Windows or opt into the GTK3 Lua host on Linux. Draw paths, gradients, lines and rounded controls at the framebuffer resolution. The guide includes a portable example and recording settings.
+
 ## Try texture packs
 
 [Build the renderer and load your own pack](TEXTURE_PACKS.md). The portable loader uses DeSmuME's bundled `libretro-common` PNG/SHA-256 helpers and `zlib` (no `libpng` or `GLib` required). Meson builds enable it with `-Dtexture-packs=true` (off by default); Windows Visual Studio 2019/2022 builds enable `NDS_TEXTURE_PACKS` by default via `desmume.props`; macOS Cocoa builds (`DeSmuME (Latest).xcodeproj` / `DeSmuME.app`) also enable `NDS_TEXTURE_PACKS` by default.
