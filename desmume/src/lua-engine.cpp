@@ -87,6 +87,10 @@ extern "C" {
 	#include "lstate.h"
 };
 
+#if defined(WIN32_FRONTEND) && HAVE_LIBAGG
+#include "lua-hud-bindings.h"
+#endif
+
 enum SpeedMode
 {
 	SPEEDMODE_NORMAL,
@@ -5173,6 +5177,9 @@ void registerLibs(lua_State* L)
 
 	luaL_register(L, "emu", emulib);
 	luaL_register(L, "gui", guilib);
+#if defined(WIN32_FRONTEND) && HAVE_LIBAGG
+	lua_hud::install(L, lua_hud::current());
+#endif
 	luaL_register(L, "stylus", styluslib);
 	luaL_register(L, "savestate", statelib);
 	luaL_register(L, "memory", memorylib);
@@ -5925,7 +5932,13 @@ void _CallRegisteredLuaFunctions(LuaCallID calltype, int (*beforeCallback)(lua_S
 				RefreshScriptSpeedStatus();
 				int nargs = 0;
 				if(beforeCallback) nargs = beforeCallback(L,beforeCallbackArg);
+#if defined(WIN32_FRONTEND) && HAVE_LIBAGG
+				if (calltype == LUACALL_AFTEREMULATIONGUI) lua_hud::current().begin();
+#endif
 				int errorcode = lua_pcall(L, nargs, 0, 0);
+#if defined(WIN32_FRONTEND) && HAVE_LIBAGG
+				if (calltype == LUACALL_AFTEREMULATIONGUI) lua_hud::current().end();
+#endif
 				info.running = wasRunning;
 				RefreshScriptSpeedStatus();
 				if (errorcode)
