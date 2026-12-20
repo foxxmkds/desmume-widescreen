@@ -67,7 +67,11 @@ inline int canvas(lua_State* L)
     const char* screen = luaL_optstring(L, 3, "top");
     if (std::strcmp(screen, "top") && std::strcmp(screen, "bottom"))
         return luaL_error(L, "screen must be 'top' or 'bottom'");
-    f.setCanvas({number(L, 1, 1), number(L, 2, 1), !std::strcmp(screen, "bottom")});
+    Canvas c;
+    c.width = number(L, 1, 1);
+    c.height = number(L, 2, 1);
+    c.bottom = !std::strcmp(screen, "bottom");
+    f.setCanvas(c);
     return 0;
 }
 
