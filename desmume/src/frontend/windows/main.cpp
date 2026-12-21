@@ -73,6 +73,10 @@
 #include "resource.h"
 #include "CWindow.h"
 #include "version.h"
+#ifdef NDS_TEXTURE_PACKS
+// Include shell interfaces before inputdx.h enables CINTERFACE on MinGW.
+#include "TexturePackDialog.inc"
+#endif
 #include "inputdx.h"
 #include "console.h"
 #include "throttle.h"
@@ -1652,6 +1656,9 @@ int MenuInit()
 	ResetSaveStateTimes();
 
 	HMENU configMenu = GetSubMenuByIdOfFirstChild(mainMenu, IDM_3DCONFIG);
+#ifdef NDS_TEXTURE_PACKS
+	InsertMenuW(configMenu, 1, MF_BYPOSITION | MF_STRING, IDM_TEXTURE_PACK, L"HD Texture &Packs...");
+#endif
 	HMENU toolsMenu = GetSubMenuByIdOfFirstChild(mainMenu, IDM_DISASSEMBLER);
 
 #ifndef DEVELOPER_MENU_ITEMS
@@ -5174,6 +5181,11 @@ DOKEYDOWN:
 			WritePrivateProfileBool("General", "ROM Loading Mode", CommonSettings.loadToMemory, IniName);
 			return 0;
 
+#ifdef NDS_TEXTURE_PACKS
+		case IDM_TEXTURE_PACK:
+			ShowTexturePackSettings(hwnd);
+			return 0;
+#endif
 		case IDM_3DCONFIG:
 			{
 				bool tpaused = false;

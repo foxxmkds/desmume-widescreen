@@ -21,6 +21,15 @@
 #define IDM_DISASSEMBLER                110
 #define IDB_PAUSE                       110
 #define IDD_3DSETTINGS                  111
+#define IDD_TEXTURE_PACK                1690
+#define IDM_TEXTURE_PACK                40182
+#define IDC_PACK_ENABLE                 4310
+#define IDC_PACK_PATH                   4311
+#define IDC_PACK_BROWSE                 4312
+#define IDC_DUMP_ENABLE                 4313
+#define IDC_DUMP_PATH                   4314
+#define IDC_DUMP_BROWSE                 4315
+#define IDC_PACK_STATUS                 4316
 #define IDM_GAME_INFO                   111
 #define IDB_PLAY                        112
 #define IDD_GBASLOT                     113
