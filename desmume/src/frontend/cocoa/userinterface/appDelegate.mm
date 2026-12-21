@@ -40,6 +40,10 @@
 #import "cocoa_util.h"
 
 
+#ifdef NDS_TEXTURE_PACKS
+#import "TexturePackPanel.inc"
+#endif
+
 @implementation AppDelegate
 
 @dynamic dummyObject;
@@ -245,6 +249,15 @@
 	// Setup the slot menu items. We set this up manually instead of through Interface
 	// Builder because we're assuming an arbitrary number of slot items.
 	[self setupSlotMenuItems];
+
+#ifdef NDS_TEXTURE_PACKS
+	NSMenu *emulation = [[[NSApp mainMenu] itemWithTitle:@"Emulation"] submenu];
+	NSInteger graphics = [emulation indexOfItemWithTitle:@"Show 3D Rendering Settings..."];
+	NSMenuItem *texturePacks = [emulation insertItemWithTitle:@"HD Texture Packs…"
+		action:@selector(showHDTexturePacks:) keyEquivalent:@""
+		atIndex:(graphics < 0 ? [emulation numberOfItems] : graphics + 1)];
+	[texturePacks setTarget:self];
+#endif
 	
 	// Init the DS emulation core.
 	CocoaDSCore *newCore = [[[CocoaDSCore alloc] init] autorelease];
@@ -493,6 +506,13 @@
 }
 
 #pragma mark Class Methods
+#ifdef NDS_TEXTURE_PACKS
+- (void)showHDTexturePacks:(id)sender
+{
+	ShowTexturePackSettings();
+}
+#endif
+
 - (void) setupSlotMenuItems
 {
 	NSMenuItem *loadItem = nil;
