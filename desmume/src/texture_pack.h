@@ -6,6 +6,9 @@
 // preparation path or during cache eviction, never inside a pixel worker.
 #pragma once
 
+#include "texture_pack_settings.h"
+#include <atomic>
+#include <mutex>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +27,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -36,7 +40,7 @@ extern "C" void sha256_hash(char *out, const uint8_t *in, size_t size);
 namespace nds_pack {
 static const size_t budget = 256u * 1024u * 1024u;
 static const size_t max_png_file_bytes = 64u * 1024u * 1024u;
-static size_t resident = 0;
+static std::atomic<size_t> resident{0}, loaded{0}, captured{0};
 
 static inline u32 swap_rb(u32 p)
 {
@@ -51,36 +55,146 @@ static inline uint32_t read_be32(const uint8_t *p)
 	       uint32_t(p[3]);
 }
 
-static std::string directory(const char *variable)
+#ifdef _WIN32
+static std::wstring wide(const std::string &text)
 {
-	const char *path = std::getenv(variable);
-	if (!path || !*path) return {};
-	std::string clean(path);
-	while (clean.size() > 1 && (clean.back() == '/' || clean.back() == '\\'))
-		clean.pop_back();
-	if (path_is_absolute(clean.c_str()) && path_is_directory(clean.c_str()))
-		return clean;
-	std::fprintf(stderr, "[texture-pack] %s requires an existing absolute directory\n", variable);
-	return {};
+	const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
+	if (!length) return {};
+	std::wstring result(length, L'\0');
+	MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, &result[0], length);
+	result.pop_back();
+	return result;
+}
+
+typedef BY_HANDLE_FILE_INFORMATION DirectoryId;
+static bool identify(const std::string &path, DirectoryId &id)
+{
+	const std::wstring name = wide(path);
+	if (name.size() < 3 || !(name.compare(0, 2, L"\\\\") == 0 ||
+	    (name[1] == L':' && (name[2] == L'\\' || name[2] == L'/')))) return false;
+	HANDLE h = CreateFileW(name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+		nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (h == INVALID_HANDLE_VALUE) return false;
+	const bool ok = GetFileInformationByHandle(h, &id) && (id.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+	CloseHandle(h);
+	return ok;
+}
+
+static bool same(const DirectoryId &a, const DirectoryId &b)
+{
+	return a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+		a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+}
+#else
+typedef struct stat DirectoryId;
+static bool identify(const std::string &path, DirectoryId &id)
+{
+	return !path.empty() && path[0] == '/' && stat(path.c_str(), &id) == 0 && S_ISDIR(id.st_mode);
+}
+
+static bool same(const DirectoryId &a, const DirectoryId &b)
+{
+	return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+#endif
+
+static Settings fromEnvironment()
+{
+	Settings s = {};
+	const char *packDir = std::getenv("NDS_TEXTURE_PACK");
+	const char *dumpDir = std::getenv("NDS_TEXTURE_DUMP");
+	if (packDir) s.packPath = packDir;
+	if (dumpDir) s.dumpPath = dumpDir;
+	DirectoryId a, b;
+	s.packEnabled = identify(s.packPath, a);
+	s.dumpEnabled = identify(s.dumpPath, b);
+	if (s.packEnabled && s.dumpEnabled && same(a, b)) s.dumpEnabled = false;
+	if (!s.packEnabled && !s.packPath.empty())
+		std::fprintf(stderr, "[texture-pack] NDS_TEXTURE_PACK requires an existing absolute directory\n");
+	if (!s.dumpEnabled && !s.dumpPath.empty())
+		std::fprintf(stderr, "[texture-pack] NDS_TEXTURE_DUMP requires a separate existing absolute directory\n");
+	return s;
+}
+
+struct Session
+{
+	Settings active = fromEnvironment(); // Owned by the renderer only.
+	Settings requested = active;
+	std::mutex mutex;
+	std::atomic<bool> pending{false};
+};
+
+static Session &session()
+{
+	static Session instance;
+	return instance;
+}
+
+Settings settings()
+{
+	Session &s = session();
+	std::lock_guard<std::mutex> guard(s.mutex);
+	return s.requested;
+}
+
+Stats stats()
+{
+	return {loaded.load(), resident.load(), captured.load(), session().pending.load()};
+}
+
+bool apply(const Settings &request, std::string &error)
+{
+	error.clear();
+	DirectoryId a, b;
+	if (request.packEnabled && !identify(request.packPath, a))
+		error = "Choose an existing pack folder using an absolute path.";
+	else if (request.dumpEnabled && !identify(request.dumpPath, b))
+		error = "Choose an existing capture folder using an absolute path.";
+	else if (request.packEnabled && request.dumpEnabled && same(a, b))
+		error = "Choose separate folders for replacements and captures.";
+	if (!error.empty()) return false;
+	Session &s = session();
+	std::lock_guard<std::mutex> guard(s.mutex);
+	s.requested = request;
+	s.pending = true;
+	return true;
+}
+
+// Called after the previous frame's workers finish, before the next texture lookup.
+static bool activatePending()
+{
+	Session &s = session();
+	if (!s.pending) return false;
+	std::lock_guard<std::mutex> guard(s.mutex);
+	s.active = s.requested;
+	captured = 0;
+	s.pending = false;
+	return true;
 }
 
 static const char *pack()
 {
-	static const std::string path = directory("NDS_TEXTURE_PACK");
-	return path.empty() ? nullptr : path.c_str();
+	const Settings &s = session().active;
+	return s.packEnabled ? s.packPath.c_str() : nullptr;
 }
 
 static const char *dump()
 {
-	static const std::string path = directory("NDS_TEXTURE_DUMP");
-	return path.empty() ? nullptr : path.c_str();
+	const Settings &s = session().active;
+	return s.dumpEnabled ? s.dumpPath.c_str() : nullptr;
+}
+
+static void released(size_t bytes)
+{
+	resident -= bytes;
+	--loaded;
 }
 
 static bool reserve_exclusive(const std::string &path, bool &already_exists)
 {
 	already_exists = false;
 #ifdef _WIN32
-	HANDLE h = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr,
+	HANDLE h = CreateFileW(wide(path).c_str(), GENERIC_WRITE, 0, nullptr,
 		CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (h == INVALID_HANDLE_VALUE)
 	{
@@ -162,14 +276,23 @@ static void capture(const std::string &path, const u32 *rgba, unsigned w, unsign
 
 	if (!rpng_save_image_argb(path.c_str(), argb.data(), w, h, w * 4))
 	{
+#ifdef _WIN32
+		_wremove(wide(path).c_str());
+#else
 		std::remove(path.c_str());
+#endif
 		std::fprintf(stderr, "[texture-pack] cannot write %s\n", path.c_str());
 	}
+	else ++captured;
 }
 
 static bool read_file_bytes(const std::string &path, std::vector<uint8_t> &out)
 {
+#ifdef _WIN32
+	FILE *fp = _wfopen(wide(path).c_str(), L"rb");
+#else
 	FILE *fp = std::fopen(path.c_str(), "rb");
+#endif
 	if (!fp) return false;
 
 	if (std::fseek(fp, 0, SEEK_END) != 0)
@@ -200,7 +323,12 @@ static u32 *lookup(const u32 *rgba, unsigned w, unsigned h, unsigned &scale)
 	if (dump()) capture(std::string(dump()) + "/" + id, rgba, w, h);
 	if (!pack()) return nullptr;
 	const std::string path = std::string(pack()) + "/" + id;
+#ifdef _WIN32
+	const DWORD attributes = GetFileAttributesW(wide(path).c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return nullptr;
+#else
 	if (!path_file_exists(path.c_str()) || path_is_directory(path.c_str())) return nullptr;
+#endif
 
 	auto skip = [&](const char *why) -> u32 * {
 		std::fprintf(stderr, "[texture-pack] skipping %s (%s)\n", id.c_str(), why);
@@ -269,6 +397,7 @@ static u32 *lookup(const u32 *rgba, unsigned w, unsigned h, unsigned &scale)
 	std::free(decoded);
 
 	resident += bytes;
+	++loaded;
 	scale = k;
 	std::fprintf(stderr, "[texture-pack] loaded %s at %ux\n", id.c_str(), k);
 	return result;

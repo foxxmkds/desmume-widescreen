@@ -1754,7 +1754,7 @@ SoftRasterizerTexture::SoftRasterizerTexture(TEXIMAGE_PARAM texAttributes, u32 p
 void SoftRasterizerTexture::_ReleasePackBuffer()
 {
 	if (!_packBuffer) return;
-	nds_pack::resident -= size_t(_renderWidth) * _renderHeight * sizeof(u32);
+	nds_pack::released(size_t(_renderWidth) * _renderHeight * sizeof(u32));
 	free_aligned(_packBuffer);
 	_packBuffer = nullptr;
 	// Restore the dimensions describing the unmodified stock allocation.
@@ -2305,6 +2305,10 @@ Render3DError SoftRasterizerRenderer::BeginRender(const GFX3D_State &renderState
 		this->_task[i].finish();
 	}
 	
+#ifdef NDS_TEXTURE_PACKS
+	if (nds_pack::activatePending()) texCache.Reset();
+#endif
+
 	// Keep the current render states for later use
 	this->currentRenderState = (GFX3D_State *)&renderState;
 	this->_clippedPolyCount = renderGList.clippedPolyCount;
