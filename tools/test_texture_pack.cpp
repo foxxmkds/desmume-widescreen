@@ -176,7 +176,30 @@ int main()
 	auto *actual = nds_pack::lookup(native, 8, 8, scale);
 	CHECK(actual && scale == 2 && nds_pack::resident == sizeof(expected));
 	CHECK(std::memcmp(actual, expected, sizeof(expected)) == 0);
+	CHECK(nds_pack::stats().loaded == 1 && nds_pack::stats().residentBytes == sizeof(expected));
+	nds_pack::released(sizeof(expected));
 	free_aligned(actual);
+	CHECK(nds_pack::stats().loaded == 0 && nds_pack::stats().residentBytes == 0);
+
+	// GUI requests are validated on submission and switch atomically at a frame boundary.
+	const nds_pack::Settings original = nds_pack::settings();
+	CHECK(original.packEnabled && original.dumpEnabled && original.packPath == tiles && original.dumpPath == source);
+	CHECK(nds_pack::stats().captured == 3);
+	std::string error;
+	CHECK(!nds_pack::apply({true, false, "relative", ""}, error) && !error.empty());
+	CHECK(!nds_pack::apply({false, true, "", file}, error));
+	CHECK(!nds_pack::apply({true, true, tiles, tiles + "/."}, error));
+	CHECK(!nds_pack::stats().pending && !nds_pack::activatePending());
+	CHECK(nds_pack::apply({false, false, tiles, source}, error) && error.empty());
+	CHECK(!nds_pack::settings().packEnabled && nds_pack::stats().pending && nds_pack::pack());
+	CHECK(nds_pack::activatePending() && !nds_pack::pack() && !nds_pack::dump());
+	CHECK(!nds_pack::stats().pending && !nds_pack::stats().captured);
+	CHECK(!nds_pack::lookup(native, 8, 8, scale));
+	CHECK(nds_pack::apply({false, true, "", source}, error));
+	CHECK(nds_pack::apply(original, error) && nds_pack::activatePending());
+	CHECK(nds_pack::pack() && nds_pack::dump());
+	CHECK(nds_pack::apply(original, error) && nds_pack::activatePending());
+	CHECK(!nds_pack::activatePending());
 
 	CHECK(std::remove(file.c_str()) == 0 && std::remove((source + key).c_str()) == 0);
 	CHECK(remove_dir(tiles) && remove_dir(source) && remove_dir(folder));
