@@ -235,6 +235,10 @@ static void JITMaxBlockSizeChanged(GtkAdjustment* adj,void *);
 #endif
 static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 
+#ifdef NDS_TEXTURE_PACKS
+static void TexturePackSettingsDialog(GSimpleAction *, GVariant *, gpointer);
+#endif
+
 static const GActionEntry app_entries[] = {
     // File
     { "open",          OpenNdsDialog },
@@ -296,6 +300,9 @@ static const GActionEntry app_entries[] = {
     { "emulationsettings",   EmulationSettingsDialog },
 #endif
     { "graphics_settings",   GraphicsSettingsDialog },
+#ifdef NDS_TEXTURE_PACKS
+    { "texture-packs",       TexturePackSettingsDialog },
+#endif
     { "spu_mode",            Modify_SPUMode,          "s", "\"dual-async\"" },
     { "spu_interpolation",   Modify_SPUInterpolation, "s", "\"linear\"" },
     { "cheatsearch",         CheatSearch },
@@ -2317,6 +2324,14 @@ static void Edit_Joystick_Controls(GSimpleAction *action, GVariant *parameter, g
 }
 
 
+#ifdef NDS_TEXTURE_PACKS
+#include "texture_pack_dialog.inc"
+static void TexturePackSettingsDialog(GSimpleAction *, GVariant *, gpointer)
+{
+    show_texture_pack_settings(GTK_WINDOW(pWindow));
+}
+#endif
+
 static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, gpointer user_data) {
 	GtkDialog *dialog;
 	GtkGrid *wGrid;
@@ -3859,6 +3874,9 @@ common_gtk_main(GApplication *app, gpointer user_data)
     savestates_menu = G_MENU_MODEL(gtk_builder_get_object(builder, "savestates"));
     loadstates_menu = G_MENU_MODEL(gtk_builder_get_object(builder, "loadstates"));
     GMenu *config_menu = G_MENU(gtk_builder_get_object(builder, "config"));
+#ifdef NDS_TEXTURE_PACKS
+    g_menu_insert(config_menu, 2, "HD Texture _Packs…", "app.texture-packs");
+#endif
 
 #ifdef FAKE_MIC
     GMenuItem *mic_noise = g_menu_item_new("Fake mic _noise", "app.micnoise");
