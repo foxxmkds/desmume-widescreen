@@ -23,7 +23,20 @@ Texture packs run inside DeSmuME's software 3D renderer (**SoftRasterizer**). It
 
 ### 2. Dump and load a texture pack
 
-Both `NDS_TEXTURE_DUMP` and `NDS_TEXTURE_PACK` must point to an **existing full (absolute) folder path**.
+#### In the app
+
+Open **HD Texture Packs…** from **Emulation** on macOS or **Config** on Windows and Linux GTK 3. The controls are available in builds of this branch with texture packs enabled.
+
+1. To load artwork, extract the ZIP first. Choose the directory that directly contains the replacement PNGs under **Enable texture pack**.
+2. To save the original RGBA textures seen during play, choose a separate empty directory under **Capture original textures**. Both features can run together. The loader skips existing captures.
+3. Choose **Apply / Reload** and resume emulation. The software renderer refreshes its texture cache on the next rendered frame. After editing a PNG, apply again with the same path. Cancel discards the draft.
+4. To stop loading or capturing, clear the matching checkbox and apply again. Changes last until the app exits.
+
+Reopen the panel to see the number of replacements currently resident, their memory use against the 256 MiB budget and the number of new files saved since the last reload. A pending reload waits for SoftRasterizer to render a frame. A paused game or an active OpenGL renderer can leave it pending.
+
+#### From a terminal
+
+These examples also work in builds without the panel. Set either or both variables to existing absolute directory paths. If you set both, use different directories. A GUI session starts with these values and can change them for that session.
 
 #### Windows (PowerShell)
 
@@ -91,7 +104,7 @@ Different palettes produce different hashes, so palette variants can have separa
 ### 4. Troubleshooting
 
 - **Nothing dumps or loads:** Double-check that DeSmuME is set to **SoftRasterizer** (not OpenGL) and that the folder already exists and uses a **full path** (`C:\...`, `/Users/...`, `/home/...`).
-- **Edited PNG doesn't update in-game:** Close and restart DeSmuME — texture packs are loaded when the texture is first prepared, not live-reloaded.
+- **Edited PNG doesn't update in-game:** Use **Apply / Reload** and resume play. On builds without the panel, restart DeSmuME.
 - **One texture stays low-res:** Check the terminal/stderr output for `[texture-pack] skipping <filename> (<reason>)` to see whether the size, scale, format, or memory budget caused it to fall back. Loaded textures print `[texture-pack] loaded <filename> at <N>x`.
 
 ---

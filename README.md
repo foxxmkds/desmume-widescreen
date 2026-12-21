@@ -4,7 +4,13 @@
 >
 > Ready-to-run downloads are on the [Releases page](https://github.com/foxxmkds/desmume-widescreen/releases). Windows display scaling, rotation, touch mapping, OpenGL overlay, and AVI recording still need interactive testing on Windows before the final `1.2.0` release.
 
-## Quick start: using a texture pack (no coding required)
+## Use an unpacked texture pack in this branch
+
+Build with texture packs enabled and select **SoftRasterizer**. Open **HD Texture Packs…** under **Emulation** on macOS, or under **Config** on Windows and Linux GTK 3. Choose the folder containing the PNGs and click **Apply / Reload**. Resume the game to see changes. To remove the pack, uncheck **Enable texture pack** and apply again.
+
+These controls are new on this branch. See [the guide](TEXTURE_PACKS.md) for capture, live statistics and the terminal workflow for older builds and the CLI.
+
+## Terminal workflow for existing releases
 
 ![How a DeSmuME texture pack works](docs/texture-pack-example.png)
 
