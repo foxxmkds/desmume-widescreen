@@ -25,6 +25,7 @@ struct TexturePackBrowseTarget
     GtkEntry *entry;
     GtkToggleButton *enable;
     const char *title;
+    gboolean create_folders;
 };
 
 void texture_pack_set_entry_utf8(GtkEntry *entry, const std::string &path)
@@ -104,7 +105,7 @@ void texture_pack_on_browse_clicked(GtkWidget *, gpointer user_data)
         "Select", GTK_RESPONSE_ACCEPT,
         static_cast<const char *>(nullptr));
     gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(chooser), TRUE);
-    gtk_file_chooser_set_create_folders(GTK_FILE_CHOOSER(chooser), FALSE);
+    gtk_file_chooser_set_create_folders(GTK_FILE_CHOOSER(chooser), target->create_folders);
 
     const gchar *current_utf8 = gtk_entry_get_text(target->entry);
     if (current_utf8 != nullptr && current_utf8[0] != '\0')
@@ -282,12 +283,14 @@ static void show_texture_pack_settings(GtkWindow *parent)
     TexturePackBrowseTarget pack_target = {
         GTK_WINDOW(dialog),
         state.pack_entry, state.pack_check,
-        "Select Texture Pack Directory"
+        "Select Texture Pack Directory",
+        FALSE
     };
     TexturePackBrowseTarget dump_target = {
         GTK_WINDOW(dialog),
         state.dump_entry, state.dump_check,
-        "Select Capture Output Directory"
+        "Select Capture Output Directory",
+        TRUE
     };
 
     g_signal_connect(pack_browse, "clicked", G_CALLBACK(texture_pack_on_browse_clicked), &pack_target);
