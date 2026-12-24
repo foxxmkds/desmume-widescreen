@@ -27,6 +27,8 @@ Texture packs run inside DeSmuME's software 3D renderer (**SoftRasterizer**). It
 
 Open **HD Texture Packs…** from **Emulation** on macOS or **Config** on Windows and Linux GTK 3. The downloads include this window since 1.2.0-rc2.
 
+![The HD Texture Packs window on a Mac: statistics at the top, then a checkbox and a folder for the pack and another pair for captured textures](docs/texture-pack-window.webp)
+
 1. To load artwork, extract the ZIP first. Choose the directory that directly contains the replacement PNGs under **Enable texture pack**.
 2. To save the original RGBA textures seen during play, choose a separate empty directory under **Capture original textures**. You can create one in the folder picker. Both features can run together. The loader skips existing captures.
 3. Choose **Apply / Reload** and resume emulation. The software renderer refreshes its texture cache on the next rendered frame. After editing a PNG, apply again with the same path. Cancel discards the draft.

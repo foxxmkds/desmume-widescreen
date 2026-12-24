@@ -6,10 +6,12 @@
 
 ## Quick start: play with a texture pack
 
-1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases): the file that starts with `desmume-widescreen` and ends with `win-x64.zip`, `macos-universal.zip` or `linux-x64.zip`. Unzip it.
+1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases): the file that starts with `desmume-widescreen` and ends with `win-x64.zip`, `macos-universal.zip` or `linux-x64.zip`. Unzip it. The Mac version needs macOS 12 or newer.
 2. **Unzip the texture pack** into a folder of its own. The PNG files must lie directly in that folder.
 3. Start DeSmuME and open **HD Texture Packs**. It is in the **Config** menu on Windows and Linux, and in the **Emulation** menu on macOS.
 4. Tick **Enable texture pack**, choose the folder and select **Apply / Reload**. If the game is paused, resume it.
+
+![The HD Texture Packs window on a Mac: statistics at the top, then a checkbox and a folder for the pack and another pair for captured textures](docs/texture-pack-window.webp)
 
 Nothing changes? Packs only work with the **SoftRasterizer** renderer, which is usually already set. [The guide](TEXTURE_PACKS.md) shows where to find that setting. DeSmuME forgets the pack when you close it, so turn it on again after each start.
 
@@ -67,7 +69,7 @@ The command line version has no menus, and versions before 1.2.0-rc2 don't have 
 
 - **Full guide, troubleshooting & building from source:** [TEXTURE_PACKS.md](TEXTURE_PACKS.md)
 - **Release history:** [CHANGELOG.md](CHANGELOG.md)
-- **Prebuilt downloads:** [Releases](https://github.com/foxxmkds/desmume-widescreen/releases) (all binaries are built from the public GitHub Actions workflows linked on each release)
+- **Prebuilt downloads:** [Releases](https://github.com/foxxmkds/desmume-widescreen/releases) (each release says how its files were built)
 
 ## Notes & license
 

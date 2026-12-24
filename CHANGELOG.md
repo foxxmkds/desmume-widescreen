@@ -6,6 +6,7 @@
 - Show how many replacements are loaded, how much of the 256 MiB they use and how many textures were captured.
 - Support folder names with any characters on Windows, in the window as well as in `NDS_TEXTURE_PACK` and `NDS_TEXTURE_DUMP`.
 - Open the window in automated tests on Windows and Linux.
+- The Mac download now needs macOS 12 or newer. The project still targets OS X 10.12 for builds with an older Xcode.
 
 ## 1.2.0-rc1
 
