@@ -6,12 +6,14 @@
 
 ## Quick start: play with a texture pack
 
-1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases): the file that starts with `desmume-widescreen` and ends with `win-x64.zip`, `macos-universal.zip` or `linux-x64.zip`. Unzip it. The Mac version needs macOS 12 or newer.
+1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases): the file that starts with `desmume-widescreen` and ends with `win-x64.zip`, `macos-universal.zip` or `linux-x64.zip`. Unzip it. The Mac version needs macOS 12 or newer, the Linux version Ubuntu 24.04 or a similarly new system. On a Mac, move DeSmuME to your Applications folder.
 2. **Unzip the texture pack** into a folder of its own. The PNG files must lie directly in that folder.
-3. Start DeSmuME and open **HD Texture Packs**. It is in the **Config** menu on Windows and Linux, and in the **Emulation** menu on macOS.
+3. Start DeSmuME. On Linux, that is `desmume` in the `gtk` folder. Open **HD Texture Packs**. It is in the **Config** menu on Windows and Linux, and in the **Emulation** menu on macOS.
 4. Tick **Enable texture pack**, choose the folder and select **Apply / Reload**. If the game is paused, resume it.
 
 ![The HD Texture Packs window on a Mac: statistics at the top, then a checkbox and a folder for the pack and another pair for captured textures](docs/texture-pack-window.webp)
+
+DeSmuME doesn't start? [This guide](https://github.com/foxxmkds/nds-texture-studio/blob/main/docs/load-a-pack.md#if-it-doesnt-start) covers the most common reasons.
 
 Nothing changes? Packs only work with the **SoftRasterizer** renderer, which is usually already set. [The guide](TEXTURE_PACKS.md) shows where to find that setting. DeSmuME forgets the pack when you close it, so turn it on again after each start.
 
