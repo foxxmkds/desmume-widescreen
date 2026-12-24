@@ -1,20 +1,27 @@
-# DeSmuME WiDeScreen 1.2.0-rc1 (upstream 0.9.14 integration)
+# DeSmuME WiDeScreen 1.2.0-rc2 (upstream 0.9.14 integration)
 
-> **Pre-release candidate:** Combines [TASEmulators/desmume at `b549f71b`](https://github.com/TASEmulators/desmume/commit/b549f71b83287f265b6d74b9e77ef5d98a617190) (DeSmuME `0.9.14`, 713 commits ahead of mkdasher `1.0.0`) with **WiDeScreen `1.1.1`'s** built-in PNG texture pack support for Windows, macOS (`DeSmuME.app`), and Linux.
+> **Pre-release candidate:** Combines [TASEmulators/desmume at `b549f71b`](https://github.com/TASEmulators/desmume/commit/b549f71b83287f265b6d74b9e77ef5d98a617190) (DeSmuME `0.9.14`, 713 commits ahead of mkdasher `1.0.0`) with **WiDeScreen `1.1.1`'s** built-in PNG texture pack support for Windows, macOS (`DeSmuME.app`), and Linux. New in `1.2.0-rc2`: choose a texture pack in a window instead of a terminal.
 >
 > Ready-to-run downloads are on the [Releases page](https://github.com/foxxmkds/desmume-widescreen/releases). Windows display scaling, rotation, touch mapping, OpenGL overlay, and AVI recording still need interactive testing on Windows before the final `1.2.0` release.
 
-## Use an unpacked texture pack in this branch
+## Quick start: play with a texture pack
 
-Build with texture packs enabled and select **SoftRasterizer**. Open **HD Texture Packs…** under **Emulation** on macOS, or under **Config** on Windows and Linux GTK 3. Choose the folder containing the PNGs and click **Apply / Reload**. Resume the game to see changes. To remove the pack, uncheck **Enable texture pack** and apply again.
+1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases): the file that starts with `desmume-widescreen` and ends with `win-x64.zip`, `macos-universal.zip` or `linux-x64.zip`. Unzip it.
+2. **Unzip the texture pack** into a folder of its own. The PNG files must lie directly in that folder.
+3. Start DeSmuME and open **HD Texture Packs**. It is in the **Config** menu on Windows and Linux, and in the **Emulation** menu on macOS.
+4. Tick **Enable texture pack**, choose the folder and select **Apply / Reload**. If the game is paused, resume it.
 
-These controls are new on this branch. See [the guide](TEXTURE_PACKS.md) for capture, live statistics and the terminal workflow for older builds and the CLI.
+Nothing changes? Packs only work with the **SoftRasterizer** renderer, which is usually already set. [The guide](TEXTURE_PACKS.md) shows where to find that setting. DeSmuME forgets the pack when you close it, so turn it on again after each start.
 
-## Terminal workflow for existing releases
+To make a pack from your own game, you can use [NDS Texture Studio](https://foxxmkds.github.io/nds-texture-studio/) in your browser. Or save the original textures with **Capture original textures** in the same window and edit them.
+
+## Use a terminal instead
+
+The command line version has no menus, and versions before 1.2.0-rc2 don't have the window. There, set the folders in a terminal. This also works in the current version.
 
 ![How a DeSmuME texture pack works](docs/texture-pack-example.png)
 
-1. **Download DeSmuME WiDeScreen** for your system from [Releases](https://github.com/foxxmkds/desmume-widescreen/releases) (`win-x64`, `macos-universal`, or `linux-x64`) and unzip it.
+1. **Download DeSmuME WiDeScreen** as described above and unzip it.
 2. **Make sure DeSmuME is using the `SoftRasterizer` 3D renderer** *(usually already the default — OpenGL ignores texture packs)*:
    - **Windows:** `Config` → `3D Settings` → **3D Rendering Engine** → `SoftRasterizer` → `OK`
    - **macOS (`DeSmuME.app`):** `Emulation` → `Show 3D Rendering Settings...` → **3D Rendering Engine** → `SoftRasterizer`

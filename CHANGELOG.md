@@ -1,5 +1,12 @@
 # WiDeScreen releases
 
+## 1.2.0-rc2
+
+- Add an **HD Texture Packs** window for loading a pack, capturing original textures and reloading edited PNGs while the game runs. It is under **Config** on Windows and Linux GTK 3, and under **Emulation** on macOS. The choice lasts until DeSmuME is closed.
+- Show how many replacements are loaded, how much of the 256 MiB they use and how many textures were captured.
+- Support folder names with any characters on Windows, in the window as well as in `NDS_TEXTURE_PACK` and `NDS_TEXTURE_DUMP`.
+- Open the window in automated tests on Windows and Linux.
+
 ## 1.2.0-rc1
 
 - Integrate upstream `TASEmulators/desmume` through `b549f71b` (DeSmuME `0.9.14` core, 713 commits ahead of mkdasher `1.0.0`) with WiDeScreen `1.1.1`'s portable `libretro-common` software texture pack loader.
