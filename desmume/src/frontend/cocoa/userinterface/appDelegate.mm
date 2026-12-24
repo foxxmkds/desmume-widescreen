@@ -251,12 +251,20 @@
 	[self setupSlotMenuItems];
 
 #ifdef NDS_TEXTURE_PACKS
-	NSMenu *emulation = [[[NSApp mainMenu] itemWithTitle:@"Emulation"] submenu];
-	NSInteger graphics = [emulation indexOfItemWithTitle:@"Show 3D Rendering Settings..."];
-	NSMenuItem *texturePacks = [emulation insertItemWithTitle:@"HD Texture Packs…"
-		action:@selector(showHDTexturePacks:) keyEquivalent:@""
-		atIndex:(graphics < 0 ? [emulation numberOfItems] : graphics + 1)];
-	[texturePacks setTarget:self];
+	// Create the shared settings before the emulation thread exists. This project
+	// builds without thread-safe statics.
+	nds_pack::settings();
+	
+	// The panel uses AppKit methods that older systems do not have.
+	if (IsOSXVersionSupported(10, 11, 0))
+	{
+		NSMenu *emulation = [[[NSApp mainMenu] itemWithTitle:@"Emulation"] submenu];
+		NSInteger graphics = [emulation indexOfItemWithTitle:@"Show 3D Rendering Settings..."];
+		NSMenuItem *texturePacks = [emulation insertItemWithTitle:@"HD Texture Packs…"
+			action:@selector(showHDTexturePacks:) keyEquivalent:@""
+			atIndex:(graphics < 0 ? [emulation numberOfItems] : graphics + 1)];
+		[texturePacks setTarget:self];
+	}
 #endif
 	
 	// Init the DS emulation core.
