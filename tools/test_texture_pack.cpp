@@ -33,15 +33,17 @@ static void free_aligned(void *ptr) { std::free(ptr); }
 static std::string make_temp_dir()
 {
 #ifdef _WIN32
-	char base[MAX_PATH] = {};
-	const DWORD len = GetTempPathA(MAX_PATH, base);
+	wchar_t base[MAX_PATH] = {};
+	const DWORD len = GetTempPathW(MAX_PATH, base);
 	if (len == 0 || len >= MAX_PATH) return {};
 	const DWORD pid = GetCurrentProcessId();
 	for (unsigned i = 0; i < 1000; ++i)
 	{
-		std::string dir = std::string(base) + "soft-texture-" + std::to_string(pid) + "-" + std::to_string(i);
-		if (CreateDirectoryA(dir.c_str(), nullptr))
-			return dir;
+		const std::wstring dir = std::wstring(base) + L"soft-texture-" + std::to_wstring(pid) + L"-" + std::to_wstring(i);
+		if (!CreateDirectoryW(dir.c_str(), nullptr)) continue;
+		char utf8[MAX_PATH * 3] = {};
+		if (!WideCharToMultiByte(CP_UTF8, 0, dir.c_str(), -1, utf8, sizeof(utf8), nullptr, nullptr)) return {};
+		return utf8;
 	}
 	return {};
 #else
@@ -54,7 +56,7 @@ static std::string make_temp_dir()
 static bool make_dir(const std::string &path)
 {
 #ifdef _WIN32
-	return _mkdir(path.c_str()) == 0;
+	return _wmkdir(nds_pack::wide(path).c_str()) == 0;
 #else
 	return mkdir(path.c_str(), 0700) == 0;
 #endif
@@ -63,16 +65,31 @@ static bool make_dir(const std::string &path)
 static bool remove_dir(const std::string &path)
 {
 #ifdef _WIN32
-	return _rmdir(path.c_str()) == 0;
+	return _wrmdir(nds_pack::wide(path).c_str()) == 0;
 #else
 	return rmdir(path.c_str()) == 0;
 #endif
 }
 
+static bool remove_file(const std::string &path)
+{
+#ifdef _WIN32
+	return _wremove(nds_pack::wide(path).c_str()) == 0;
+#else
+	return std::remove(path.c_str()) == 0;
+#endif
+}
+
+static bool file_exists(const std::string &path)
+{
+	std::vector<uint8_t> bytes;
+	return nds_pack::read_file_bytes(path, bytes);
+}
+
 static bool set_env(const char *name, const char *value)
 {
 #ifdef _WIN32
-	return _putenv_s(name, value) == 0;
+	return SetEnvironmentVariableW(nds_pack::wide(name).c_str(), nds_pack::wide(value).c_str()) != 0;
 #else
 	return setenv(name, value, 1) == 0;
 #endif
@@ -80,7 +97,11 @@ static bool set_env(const char *name, const char *value)
 
 static bool write_bytes(const std::string &path, const void *data, size_t len)
 {
+#ifdef _WIN32
+	FILE *fp = _wfopen(nds_pack::wide(path).c_str(), L"wb");
+#else
 	FILE *fp = std::fopen(path.c_str(), "wb");
+#endif
 	if (!fp) return false;
 	const size_t wrote = std::fwrite(data, 1, len, fp);
 	const int closed = std::fclose(fp);
@@ -126,8 +147,9 @@ int main()
 {
 	const std::string folder = make_temp_dir();
 	CHECK(!folder.empty());
-	const std::string source = folder + "/native";
-	const std::string tiles = folder + "/hd";
+	// "J\u00fcrgen \u30c6" in UTF-8: Windows user names are often not ASCII.
+	const std::string source = folder + "/native J\xc3\xbcrgen \xe3\x83\x86";
+	const std::string tiles = folder + "/hd J\xc3\xbcrgen \xe3\x83\x86";
 	CHECK(make_dir(source) && make_dir(tiles));
 	CHECK(set_env("NDS_TEXTURE_DUMP", source.c_str()));
 	CHECK(set_env("NDS_TEXTURE_PACK", tiles.c_str()));
@@ -139,23 +161,23 @@ int main()
 
 	// 1. All-zero 8x8 texture hashes to the exact 1.1.0 key and captures to NDS_TEXTURE_DUMP.
 	CHECK(!nds_pack::lookup(native, 8, 8, scale));
-	CHECK(path_file_exists((source + key).c_str()));
+	CHECK(file_exists(source + key));
 
 	// 2. Invalid 1x scale falls back.
 	nds_pack::capture(file, native, 8, 8);
 	CHECK(!nds_pack::lookup(native, 8, 8, scale));
-	CHECK(nds_pack::resident == 0 && std::remove(file.c_str()) == 0);
+	CHECK(nds_pack::resident == 0 && remove_file(file));
 
 	// 3. Truncated/malformed file falls back safely.
 	CHECK(write_bytes(file, "invalid", 7));
 	CHECK(!nds_pack::lookup(native, 8, 8, scale));
-	CHECK(nds_pack::resident == 0 && std::remove(file.c_str()) == 0);
+	CHECK(nds_pack::resident == 0 && remove_file(file));
 
 	// 4. Valid PNG framing with corrupt zlib IDAT payload falls back safely without double-free.
 	const std::vector<uint8_t> corrupt = make_corrupt_idat_png(16, 16);
 	CHECK(write_bytes(file, corrupt.data(), corrupt.size()));
 	CHECK(!nds_pack::lookup(native, 8, 8, scale));
-	CHECK(nds_pack::resident == 0 && std::remove(file.c_str()) == 0);
+	CHECK(nds_pack::resident == 0 && remove_file(file));
 
 	// 5. Valid 2x (16x16) asymmetric RGBA pixels roundtrip bit-for-bit identically.
 	u32 expected[256];
@@ -201,7 +223,7 @@ int main()
 	CHECK(nds_pack::apply(original, error) && nds_pack::activatePending());
 	CHECK(!nds_pack::activatePending());
 
-	CHECK(std::remove(file.c_str()) == 0 && std::remove((source + key).c_str()) == 0);
+	CHECK(remove_file(file) && remove_file(source + key));
 	CHECK(remove_dir(tiles) && remove_dir(source) && remove_dir(folder));
 	std::puts("Texture pack test passed");
 	return 0;

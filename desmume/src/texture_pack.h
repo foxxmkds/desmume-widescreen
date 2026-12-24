@@ -66,6 +66,20 @@ static std::wstring wide(const std::string &text)
 	return result;
 }
 
+static std::string environment(const char *variable)
+{
+	// getenv() returns the ANSI code page, but every path here is UTF-8.
+	const std::wstring name = wide(variable);
+	const DWORD size = GetEnvironmentVariableW(name.c_str(), nullptr, 0);
+	if (size < 2) return {};
+	std::wstring value(size, L'\0');
+	value.resize(GetEnvironmentVariableW(name.c_str(), &value[0], size));
+	const int length = WideCharToMultiByte(CP_UTF8, 0, value.data(), int(value.size()), nullptr, 0, nullptr, nullptr);
+	std::string result(length, '\0');
+	if (length) WideCharToMultiByte(CP_UTF8, 0, value.data(), int(value.size()), &result[0], length, nullptr, nullptr);
+	return result;
+}
+
 typedef BY_HANDLE_FILE_INFORMATION DirectoryId;
 static bool identify(const std::string &path, DirectoryId &id)
 {
@@ -86,6 +100,12 @@ static bool same(const DirectoryId &a, const DirectoryId &b)
 		a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
 }
 #else
+static std::string environment(const char *variable)
+{
+	const char *value = std::getenv(variable);
+	return value ? value : "";
+}
+
 typedef struct stat DirectoryId;
 static bool identify(const std::string &path, DirectoryId &id)
 {
@@ -101,10 +121,8 @@ static bool same(const DirectoryId &a, const DirectoryId &b)
 static Settings fromEnvironment()
 {
 	Settings s = {};
-	const char *packDir = std::getenv("NDS_TEXTURE_PACK");
-	const char *dumpDir = std::getenv("NDS_TEXTURE_DUMP");
-	if (packDir) s.packPath = packDir;
-	if (dumpDir) s.dumpPath = dumpDir;
+	s.packPath = environment("NDS_TEXTURE_PACK");
+	s.dumpPath = environment("NDS_TEXTURE_DUMP");
 	DirectoryId a, b;
 	s.packEnabled = identify(s.packPath, a);
 	s.dumpEnabled = identify(s.dumpPath, b);
