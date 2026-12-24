@@ -33,13 +33,13 @@ jobs:
             desmume\src\libretro-common\lists\string_list.c ^
             desmume\src\libretro-common\compat\compat_posix_string.c ^
             desmume\src\libretro-common\compat\compat_strl.c ^
-            desmume\src\libretro-common\encodings\encoding_utf.c
-          cl /nologo /TP /std:c++14 /EHsc /DHAVE_ZLIB /DHAVE_ZLIB_DEFLATE /D_CRT_SECURE_NO_WARNINGS ^
+            desmume\src\libretro-common\encodings\encoding_utf.c || exit /b 1
+          cl /nologo /std:c++14 /EHsc /DHAVE_ZLIB /DHAVE_ZLIB_DEFLATE /D_CRT_SECURE_NO_WARNINGS ^
             /Idesmume\src\libretro-common\include /Idesmume\src\frontend\windows\zlib128 ^
             tools\test_texture_pack.cpp *.obj ^
             desmume\src\frontend\windows\zlib128\zlib-vc8-x64.lib legacy_stdio_definitions.lib ^
-            /Fe:test-texture-pack.exe
-          test-texture-pack.exe
+            /Fe:test-texture-pack.exe || exit /b 1
+          test-texture-pack.exe || exit /b 1
           del /Q *.obj test-texture-pack.exe
 
       - name: Build solution
