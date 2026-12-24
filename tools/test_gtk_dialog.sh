@@ -25,7 +25,8 @@ xdotool windowfocus --sync "$main" key alt+c
 sleep 1
 import -window root texture-menu-gtk.png
 xdotool key Escape Escape
-actions Activate texture-packs '[]' '{}'
+# The call returns only after the window is closed.
+actions Activate texture-packs '[]' '{}' >/dev/null &
 dialog=$(find_window 'HD Texture Packs')
 sleep 1
 import -window root texture-dialog-gtk.png
