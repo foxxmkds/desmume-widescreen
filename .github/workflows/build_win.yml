@@ -48,6 +48,19 @@ jobs:
           msbuild 'desmume/src/frontend/windows/DeSmuME.sln' /p:configuration="Release" /p:platform=x64 /p:CL_cgthreads=1 /p:CLToolExe=clang-cl.exe
           cmd /c desmume\src\frontend\windows\ci_postbuild.bat
 
+      - name: Open the texture pack window
+        shell: powershell
+        run: |
+          $exe = Get-ChildItem desmume/src/frontend/windows/__bins/*.exe | Select-Object -First 1
+          tools/test_windows_dialog.ps1 $exe.FullName "$pwd/texture-dialog-win.png"
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-win
+          path: texture-dialog-win.png
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

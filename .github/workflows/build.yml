@@ -43,6 +43,18 @@ jobs:
           meson setup build-on desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=true -Dtexture-packs=true
           ninja -C build-on
 
+      - name: Open the texture pack window
+        run: |
+          sudo apt-get install -y xvfb xdotool imagemagick dbus
+          xvfb-run -a dbus-run-session -- tools/test_gtk_dialog.sh build-on/gtk/desmume
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-gtk
+          path: texture-*-gtk.png
+
       - name: meson (texture-packs=false)
         run: |
           meson setup build-off desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=false -Dtexture-packs=false
