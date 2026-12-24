@@ -1657,7 +1657,8 @@ int MenuInit()
 
 	HMENU configMenu = GetSubMenuByIdOfFirstChild(mainMenu, IDM_3DCONFIG);
 #ifdef NDS_TEXTURE_PACKS
-	InsertMenuW(configMenu, 1, MF_BYPOSITION | MF_STRING, IDM_TEXTURE_PACK, L"HD Texture &Packs...");
+	// Goes below 3D Settings. By command, because configMenu is NULL: a submenu comes first in Config.
+	InsertMenuW(mainMenu, IDM_SOUNDSETTINGS, MF_BYCOMMAND | MF_STRING, IDM_TEXTURE_PACK, L"HD &Texture Packs...");
 #endif
 	HMENU toolsMenu = GetSubMenuByIdOfFirstChild(mainMenu, IDM_DISASSEMBLER);
 
@@ -5183,7 +5184,18 @@ DOKEYDOWN:
 
 #ifdef NDS_TEXTURE_PACKS
 		case IDM_TEXTURE_PACK:
-			ShowTexturePackSettings(hwnd);
+			{
+				bool tpaused = false;
+				if(execute)
+				{
+					tpaused = true;
+					NDS_Pause();
+				}
+
+				ShowTexturePackSettings(hwnd);
+
+				if(tpaused) NDS_UnPause();
+			}
 			return 0;
 #endif
 		case IDM_3DCONFIG:
