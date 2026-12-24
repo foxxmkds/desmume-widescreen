@@ -2,9 +2,19 @@
 
 This fork of [mkdasher’s WiDeScreen Edition](https://github.com/mkdasher/desmume-widescreen/tree/1.0.0) keeps mkdasher’s widescreen and Lua recording changes and adds optional PNG texture pack support to DeSmuME’s software 3D renderer.
 
-> **Releases:** [`1.1.1`](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.1.1) is the stable release (Windows, Linux, and interface libraries). If you want the **macOS `DeSmuME.app`** download or the **upstream DeSmuME `0.9.14`** core update, try the [`1.2.0-rc1` pre-release](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.2.0-rc1) (`feature/desmume-upstream-0.9.14`).
+> **Releases:** [`1.1.1`](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.1.1) is the stable release (Windows, Linux, and interface libraries). If you want to **choose a texture pack in a window**, or need the **macOS `DeSmuME.app`** or the **DeSmuME `0.9.14`** core, take the test version [`1.2.0-rc2`](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.2.0-rc2).
 
-## Quick start: using a texture pack (no coding required)
+## New in 1.2.0-rc2: no terminal needed
+
+1. Download [`1.2.0-rc2`](https://github.com/foxxmkds/desmume-widescreen/releases/tag/1.2.0-rc2) for Windows, Linux (Ubuntu 24.04 or similarly new) or macOS 12 and newer, and unzip it.
+2. Start DeSmuME. On Linux, that is `desmume` in the `gtk` folder. Open **HD Texture Packs**. It is in the **Config** menu on Windows and Linux, and in the **Emulation** menu on macOS.
+3. Tick **Enable texture pack**, choose the folder with the PNG files and select **Apply / Reload**.
+
+![The HD Texture Packs window on a Mac: statistics at the top, then a checkbox and a folder for the pack and another pair for captured textures](docs/texture-pack-window.webp)
+
+Something doesn't work? [This guide](https://github.com/foxxmkds/nds-texture-studio/blob/main/docs/load-a-pack.md) covers the most common problems. You can make a pack from your own game in your browser with [NDS Texture Studio](https://foxxmkds.github.io/nds-texture-studio/).
+
+## Quick start with version 1.1.1
 
 ![How a DeSmuME texture pack works](docs/texture-pack-example.png)
 
@@ -56,7 +66,7 @@ The portable loader uses DeSmuME’s bundled `libretro-common` (`rpng`, `rhash`,
 
 - **Player guide, troubleshooting & full source-build / test instructions:** [TEXTURE_PACKS.md](TEXTURE_PACKS.md) (jump to [Building from source & developer reference](TEXTURE_PACKS.md#building-from-source--developer-reference))
 - **Release history:** [CHANGELOG.md](CHANGELOG.md)
-- **Prebuilt downloads:** [Releases](https://github.com/foxxmkds/desmume-widescreen/releases) (all binaries are built from the public GitHub Actions workflows linked on each release)
+- **Prebuilt downloads:** [Releases](https://github.com/foxxmkds/desmume-widescreen/releases) (each release says how its files were built)
 
 ## Notes & license
 
