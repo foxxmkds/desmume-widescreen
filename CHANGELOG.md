@@ -6,6 +6,7 @@
 - Linux and the Meson libraries can open compressed save states from Windows and macOS, and `.nds.gz` games. Save states made there are now compressed too, so 1.2.0-rc2 and older Linux versions cannot open them.
 - Linux: movies work again. The game now gets the keys of the movie, `desmume-cli` no longer ignores `--play-movie` and `--record-movie`, and the movie entries and **Stop recording** in the **File** menu can be used.
 - Linux: the GTK 3 version no longer quits with "Unknown option" when you use a DeSmuME option, such as `--load-slot`. It still ignores `--start-paused`, `--frameskip`, `--scale`, `--horizontal`, `--jit-enable`, `--jit-size` and the `--3d-texture` options.
+- Linux: starting the GTK 3 version while it already runs uses the open window. It used to open a second one, and DeSmuME then did not quit.
 - Linux: a game with a colon in its file name opens from the command line.
 - `--record-movie` no longer crashes DeSmuME. A movie file that is missing or cannot be created no longer does either.
 - A damaged `.nds.gz` file no longer freezes DeSmuME.

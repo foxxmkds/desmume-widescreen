@@ -97,8 +97,14 @@ echo 'ok: gtk: --disable-limiter is only for one run'
 xdotool windowfocus --sync "$window" keydown x
 expect green 'gtk: the game gets the keys while recording'
 xdotool keyup x
-timeout 20 "$path" test.nds || fail 'starting the program a second time failed'
+expect blue 'gtk: the key is released'
+timeout 20 "$path" || fail 'starting the program a second time failed'
+timeout 20 "$path" test.nds || fail 'starting the program a second time with a game failed'
 sleep 1
+expect blue 'gtk: starting the program a second time uses the same window'
+xdotool windowfocus --sync "$window" keydown x
+expect green 'gtk: the game runs in it'
+xdotool keyup x
 stop quit_gtk
 grep -q '^|0|\.\{7\}A\.\{5\}000' again.dsm || fail 'starting the program a second time overwrote the recording'
 echo 'ok: gtk: starting the program a second time keeps the recording'

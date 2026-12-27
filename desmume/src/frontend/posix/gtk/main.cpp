@@ -4171,10 +4171,6 @@ common_gtk_main(GApplication *app, gpointer user_data)
               loadstate_slot(my_config->load_slot);
             }
 
-            // Starting DeSmuME again comes back here. Do not repeat these, or a recording is overwritten.
-            my_config->play_movie_file = my_config->record_movie_file = "";
-            my_config->load_slot = -1;
-
             Launch(NULL, NULL, NULL);
         } else {
             GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
@@ -4247,6 +4243,16 @@ static void Teardown() {
 #endif
 }
 
+// Starting DeSmuME while it already runs comes to the next two functions of the running program.
+static void
+handle_activate(GApplication *application, gpointer user_data)
+{
+    if (pWindow)
+        gtk_window_present(GTK_WINDOW(pWindow));
+    else
+        common_gtk_main(application, user_data);
+}
+
 static void
 handle_open(GApplication *application,
             GFile **files,
@@ -4256,10 +4262,27 @@ handle_open(GApplication *application,
 {
     configured_features *my_config = static_cast<configured_features*>(user_data);
     gchar *path = g_file_get_path(files[0]);
-    if (path)
-        my_config->nds_file = path;
+    if (!pWindow) {
+        if (path)
+            my_config->nds_file = path;
+        common_gtk_main(application, user_data);
+    } else {
+        gtk_window_present(GTK_WINDOW(pWindow));
+        if (desmume_running())
+            Pause(NULL, NULL, NULL);
+        if (path && Open(path) > 0) {
+            Launch(NULL, NULL, NULL);
+        } else {
+            GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
+                    GTK_DIALOG_MODAL,
+                    GTK_MESSAGE_ERROR,
+                    GTK_BUTTONS_OK,
+                    "Unable to load :\n%s", path ? path : "");
+            gtk_dialog_run(GTK_DIALOG(pDialog));
+            gtk_widget_destroy(pDialog);
+        }
+    }
     g_free(path);
-    common_gtk_main(application, user_data);
 }
 
 #ifdef AGG2D_USE_VECTORFONTS
@@ -4321,7 +4344,7 @@ int main (int argc, char *argv[])
 
   // TODO: pass G_APPLICATION_HANDLES_COMMAND_LINE instead.
   GtkApplication *app = gtk_application_new("org.desmume.DeSmuME", G_APPLICATION_HANDLES_OPEN);
-  g_signal_connect (app, "activate", G_CALLBACK(common_gtk_main), &my_config);
+  g_signal_connect (app, "activate", G_CALLBACK(handle_activate), &my_config);
   g_signal_connect (app, "open", G_CALLBACK(handle_open), &my_config);
   g_action_map_add_action_entries(G_ACTION_MAP(app),
                                   app_entries, G_N_ELEMENTS(app_entries),
