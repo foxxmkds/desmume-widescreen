@@ -42,11 +42,15 @@ jobs:
           ./test-texture-pack
           rm -f ./*.o test-texture-pack
 
+      - name: Collect the download
+        shell: bash
+        run: tools/package_release.sh dist build-interface/libdesmume.so
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: build-interface/libdesmume.so
+          path: dist
 
   build_macos:
     runs-on: macos-15
@@ -86,11 +90,15 @@ jobs:
           ./test-texture-pack
           rm -f ./*.o test-texture-pack
 
+      - name: Collect the download
+        shell: bash
+        run: tools/package_release.sh dist build-interface/libdesmume.dylib
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: build-interface/libdesmume.dylib
+          path: dist
 
   build_windows:
     runs-on: windows-2022
@@ -113,8 +121,12 @@ jobs:
           cd desmume\src\frontend\interface\windows
           MSBuild.exe DeSmuME_Interface.vcxproj /p:configuration="Release Fastbuild" /p:Platform=${{ matrix.arch }}
 
+      - name: Collect the download
+        shell: bash
+        run: tools/package_release.sh dist desmume/src/frontend/interface/windows/__bins/*.dll
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: win-${{ matrix.arch }}
-          path: desmume/src/frontend/interface/windows/__bins/*.dll
+          path: dist

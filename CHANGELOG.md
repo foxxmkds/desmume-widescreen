@@ -1,5 +1,14 @@
 # WiDeScreen releases
 
+## Unreleased
+
+- Linux programs and all Meson libraries are now optimized builds. The earlier ones were debug builds and ran much slower.
+- Linux and the Meson libraries can open compressed save states from Windows and macOS, and `.nds.gz` games. Save states made there are now compressed too, so 1.2.0-rc2 and older Linux versions cannot open them.
+- A damaged `.nds.gz` file no longer freezes DeSmuME.
+- Windows: the 2xSaI, Super 2xSaI, SuperEagle and EPX filters no longer read past the end of the picture.
+- Windows: the download includes `lua51.dll`, which Lua scripts need. Lua scripts work only on Windows.
+- Include the licence and a link to the source code in the Windows, Linux and library downloads.
+
 ## 1.2.0-rc2
 
 - Add an **HD Texture Packs** window for loading a pack, capturing original textures and reloading edited PNGs while the game runs. It is under **Config** on Windows and Linux GTK 3, and under **Emulation** on macOS. The choice lasts until DeSmuME is closed.

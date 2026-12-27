@@ -48,7 +48,17 @@ jobs:
           msbuild 'desmume/src/frontend/windows/DeSmuME.sln' /p:configuration="Release" /p:platform=x64 /p:CL_cgthreads=1 /p:CLToolExe=clang-cl.exe
           cmd /c desmume\src\frontend\windows\ci_postbuild.bat
 
-      - name: Open the texture pack window
+      # The exe loads lua51.dll when a script starts. A static runtime keeps the DLL free of further requirements.
+      - name: Build lua51.dll
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir lua-build || exit /b 1
+          cl /nologo /TC /O2 /MT /LD /DLUA_BUILD_AS_DLL /D_CRT_SECURE_NO_WARNINGS ^
+            desmume\src\lua\*.c /Folua-build\ /Fe:lua-build\lua51.dll || exit /b 1
+          copy lua-build\lua51.dll desmume\src\frontend\windows\__bins\ || exit /b 1
+
+      - name: Open the texture pack window and run a Lua script
         shell: powershell
         run: |
           $exe = Get-ChildItem desmume/src/frontend/windows/__bins/*.exe | Select-Object -First 1
@@ -61,8 +71,12 @@ jobs:
           name: screenshots-win
           path: texture-dialog-win.png
 
+      - name: Collect the download
+        shell: bash
+        run: tools/package_release.sh dist desmume/src/frontend/windows/__bins/*.exe desmume/src/frontend/windows/__bins/lua51.dll
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: desmume-win-x64
-          path: desmume/src/frontend/windows/__bins/*.exe
+          path: dist

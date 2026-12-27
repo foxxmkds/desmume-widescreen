@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Starts DeSmuME, opens Config > HD Texture Packs... and applies a folder. Needs no game.
+# Starts DeSmuME, opens Config > HD Texture Packs..., applies a folder and runs a Lua script. Needs no game,
+# but needs lua51.dll next to the program.
 param([Parameter(Mandatory)][string]$Exe, [string]$Screenshot = "texture-dialog.png")
 $ErrorActionPreference = "Stop"
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
@@ -52,6 +53,8 @@ function Dialog([string]$title) {
   }
 }
 $enable = 4310; $path = 4311; $status = 4316; $command = 40182; $title = "HD Texture Packs"
+$newLua = 318; $luaOutput = 309; $luaPath = 310
+$script = Join-Path ([IO.Path]::GetTempPath()) "desmume-test.lua"
 $pack = Join-Path ([IO.Path]::GetTempPath()) ("pack J" + [char]0xFC + "rgen " + [char]0x30C6)
 [void](New-Item -ItemType Directory -Force $pack)
 $p = Start-Process $Exe -PassThru
@@ -88,8 +91,19 @@ try {
   Check ([Win]::Text([Win]::GetDlgItem($d, $path)) -eq $pack) "the folder with non-ASCII letters is kept"
   Check ([Win]::Send([Win]::GetDlgItem($d, $enable), 0xF0, 0, 0) -eq 1) "the pack is enabled"
   Check ([Win]::Text([Win]::GetDlgItem($d, $status)) -like "*Reload pending*") "the reload waits for the next frame"
+
+  [void][Win]::Post($d, 0x111, 2, 0)
+  [void](WaitFor "the window to close" { !(Dialog $title) })
+  Set-Content -Encoding Ascii $script 'print("lua " .. string.format("%d", 6 * 7) .. " " .. type(gui.box))'
+  [void][Win]::Post($main, 0x111, $newLua, 0)
+  $d = WaitFor "the Lua window" { Dialog "Lua Script" }
+  [Win]::SetText([Win]::GetDlgItem($d, $luaPath), $script)
+  # Entering an existing file starts it and puts its name in the title.
+  [void](WaitFor "the output of the Lua script" { [void](Dialog (Split-Path -Leaf $script)); [Win]::Text([Win]::GetDlgItem($d, $luaOutput)) -like "*lua 42 function*" })
+  Write-Host "ok: a Lua script runs"
   Check (!$p.HasExited) "DeSmuME still runs"
 } finally {
   if (!$p.HasExited) { $p.Kill() }
   Remove-Item $pack
+  Remove-Item -ErrorAction SilentlyContinue $script
 }

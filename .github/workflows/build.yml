@@ -60,13 +60,14 @@ jobs:
           meson setup build-off desmume/src/frontend/posix --buildtype=release -Db_ndebug=true -Dfrontend-cli=true -Dfrontend-gtk=false -Dtexture-packs=false
           ninja -C build-off
 
+      - name: Collect the download
+        run: tools/package_release.sh dist cli/=build-on/cli/desmume-cli gtk/=build-on/gtk/desmume
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: desmume-linux-x64
-          path: |
-            build-on/cli/desmume-cli
-            build-on/gtk/desmume
+          path: dist
 
   build_gtk2:
     name: Build DeSmuME (Linux/GTK+2)
