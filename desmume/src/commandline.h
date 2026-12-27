@@ -106,6 +106,7 @@ public:
 	CommandLine();
 
 	bool parse(int argc,char **argv);
+	bool has_unknown_option; //set by parse()
 
 	//validate the common commandline options
 	bool validate();

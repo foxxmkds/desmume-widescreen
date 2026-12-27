@@ -243,6 +243,7 @@ CommandLine::CommandLine()
 	is_cflash_configured      = false;
 	_spu_sync_mode            = -1;
 	_spu_sync_method          = -1;
+	has_unknown_option        = false;
 }
 
 bool CommandLine::parse(int argc,char **argv)
@@ -343,7 +344,10 @@ bool CommandLine::parse(int argc,char **argv)
 		int c = getopt_long(argc,argv,"",long_options,&option_index);
 		if(c == -1) break;
 		if(c == '?') 
+		{
+			has_unknown_option = true;
 			break;
+		}
 
 		switch(c)
 		{

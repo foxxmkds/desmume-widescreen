@@ -4299,7 +4299,7 @@ int main (int argc, char *argv[])
   // this must be called as early as possible
   NDS_Init();
 
-  my_config.parse(argc, argv);
+  const bool parsed = my_config.parse(argc, argv) && !my_config.has_unknown_option;
   init_configured_features( &my_config);
 
   /* X11 multi-threading support */
@@ -4326,7 +4326,12 @@ int main (int argc, char *argv[])
   arm_jit_sync();
   arm_jit_reset(CommonSettings.use_jit);
 #endif
-  int ret = g_application_run(G_APPLICATION(app), argc, argv);
+  // GTK rejects the options of DeSmuME, which are already read. Give it only the game.
+  // It still handles --help, its own options and mistakes.
+  std::string game = my_config.nds_file;
+  char *args[] = { argv[0], &game[0], NULL };
+  int ret = parsed ? g_application_run(G_APPLICATION(app), game.empty() ? 1 : 2, args)
+                   : g_application_run(G_APPLICATION(app), argc, argv);
   Teardown();
   return ret;
 }

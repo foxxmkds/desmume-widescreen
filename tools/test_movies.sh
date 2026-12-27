@@ -58,7 +58,7 @@ for program in gtk cli; do
 	[ $program = cli ] || action Describe playmovie | grep -q '((true' || fail 'playmovie is unavailable with a game'
 	stop quit_$program
 
-	start "$title" "$path" --play-movie "$work/test.dsm" "$work/test.nds"
+	start "$title" "$path" --disable-sound --num-cores 2 --play-movie "$work/test.dsm" "$work/test.nds"
 	expect green "$program: the game gets the keys of the movie"
 	stop quit_$program
 
