@@ -717,6 +717,10 @@ void Launch(GSimpleAction *action, GVariant *parameter, gpointer user_data)
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "save_state_to")), TRUE);
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "load_state_from")), TRUE);
 
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "recordmovie")), TRUE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "playmovie")), TRUE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(pApp), "stopmovie")), TRUE);
+
     //pause = gtk_bin_get_child(GTK_BIN(gtk_ui_manager_get_widget(ui_manager, "/ToolBar/pause")));
     //gtk_widget_grab_focus(pause);
 }
@@ -817,6 +821,15 @@ static void RecordMovieDialog(GSimpleAction *action, GVariant *parameter, gpoint
         gchar *sPath = g_file_get_path(file);
 
         FCEUI_SaveMovie(sPath,L"",START_BLANK,"", FCEUI_MovieGetRTCDefault());
+        if (movieMode != MOVIEMODE_RECORD) {
+            GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
+                    GTK_DIALOG_MODAL,
+                    GTK_MESSAGE_ERROR,
+                    GTK_BUTTONS_OK,
+                    "Unable to record a movie to:\n%s", sPath);
+            gtk_dialog_run(GTK_DIALOG(pDialog));
+            gtk_widget_destroy(pDialog);
+        }
         g_free(sPath);
     }
     g_object_unref(pFileSelection);
@@ -859,7 +872,16 @@ static void PlayMovieDialog(GSimpleAction *action, GVariant *parameter, gpointer
         GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(pFileSelection));
         gchar *sPath = g_file_get_path(file);
 
-		FCEUI_LoadMovie(sPath,true,false,-1);
+        const char *error = FCEUI_LoadMovie(sPath,true,false,-1);
+        if (error) {
+            GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
+                    GTK_DIALOG_MODAL,
+                    GTK_MESSAGE_ERROR,
+                    GTK_BUTTONS_OK,
+                    "Unable to play:\n%s\n%s", sPath, error);
+            gtk_dialog_run(GTK_DIALOG(pDialog));
+            gtk_widget_destroy(pDialog);
+        }
 
         g_free(sPath);
     }
@@ -1241,6 +1263,10 @@ static void OpenRecent(GSimpleAction *action, GVariant *parameter, gpointer user
 
 static void Reset(GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
+    // As on Windows: a reset would run the movie against a freshly started game.
+    if (movieMode == MOVIEMODE_PLAY && movie_readonly)
+        return;
+
     bool shouldBeRunning = desmume_running();
     Pause(NULL, NULL, NULL);
     NDS_Reset();
@@ -2974,6 +3000,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
             }
@@ -2987,6 +3014,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
                 // Update next frame time
@@ -3009,6 +3037,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
                 // Update next frame time
@@ -3858,6 +3887,10 @@ common_gtk_main(GApplication *app, gpointer user_data)
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "loadstate")), FALSE);
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "save_state_to")), FALSE);
     g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "load_state_from")), FALSE);
+
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "recordmovie")), FALSE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "playmovie")), FALSE);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "stopmovie")), FALSE);
 
     nds_screen.gap_size = config.view_gap ? GAP_SIZE : 0;
 

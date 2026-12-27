@@ -25,7 +25,7 @@
 #include "../NDSSystem.h"
 #include "../SPU.h"
 #include "../shared/sndsdl.h"
-#include "../movie.h"
+#include "../shared/ctrlssdl.h"
 
 volatile bool execute = false;
 BOOL click = FALSE;
@@ -65,7 +65,7 @@ bool desmume_running( void)
 
 void desmume_cycle( void)
 {
-  FCEUMOV_AddInputState();
+  update_movie();
   NDS_exec<false>();
   SPU_Emulate_user();
 }

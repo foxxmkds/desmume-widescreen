@@ -48,12 +48,18 @@ jobs:
           sudo apt-get install -y xvfb xdotool imagemagick dbus
           xvfb-run -a dbus-run-session -- tools/test_gtk_dialog.sh build-on/gtk/desmume
 
+      - name: Play and record movies
+        timeout-minutes: 5
+        run: xvfb-run -a dbus-run-session -- tools/test_movies.sh build-on/gtk/desmume build-on/cli/desmume-cli
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screenshots-gtk
-          path: texture-*-gtk.png
+          path: |
+            texture-*-gtk.png
+            movie-failure.png
 
       - name: meson (texture-packs=false)
         run: |

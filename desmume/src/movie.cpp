@@ -670,11 +670,14 @@ const char* _CDECL_ FCEUI_LoadMovie(const char *fname, bool _read_only, bool tas
 
 	currMovieData = MovieData();
 	
+	if (strlen(fname) >= sizeof(curMovieFilename))
+		return "the file path is too long";
 	strcpy(curMovieFilename, fname);
 	
 	bool loadedfm2 = false;
-	EMUFILE *fp = new EMUFILE_FILE(fname, "rb");
-	loadedfm2 = LoadFM2(currMovieData, *fp, INT_MAX, false);
+	EMUFILE_FILE *fp = new EMUFILE_FILE(fname, "rb");
+	if (fp->is_open())
+		loadedfm2 = LoadFM2(currMovieData, *fp, INT_MAX, false);
 	delete fp;
 
 	if(!loadedfm2)
@@ -684,7 +687,8 @@ const char* _CDECL_ FCEUI_LoadMovie(const char *fname, bool _read_only, bool tas
 	//fully reload the game to reinitialize everything before playing any movie
 	//poweron(true);
 
-	// set emulation/firmware settings
+	// set emulation/firmware settings, but first restore those from before an earlier movie
+	UnloadMovieEmulationSettings();
 	oldSettings = new MovieData(true);
 	LoadSettingsFromMovie(currMovieData);
 
@@ -738,13 +742,20 @@ const char* _CDECL_ FCEUI_LoadMovie(const char *fname, bool _read_only, bool tas
 	return NULL; // success
 }
 
-static void openRecordingMovie(const char* fname)
+static bool openRecordingMovie(const char* fname)
 {
 	//osRecordingMovie = FCEUD_UTF8_fstream(fname, "wb");
-	osRecordingMovie = new EMUFILE_FILE(fname, "wb");
-	/*if(!osRecordingMovie)
-		FCEU_PrintError("Error opening movie output file: %s",fname);*/
-	strcpy(curMovieFilename, fname);
+	EMUFILE_FILE* file = strlen(fname) < sizeof(curMovieFilename) ? new EMUFILE_FILE(fname, "wb") : NULL;
+	if (!file || !file->is_open())
+	{
+		delete file;
+		driver->USR_InfoMessage("Cannot create the movie file.");
+		return false;
+	}
+	osRecordingMovie = file;
+	if (fname != curMovieFilename)
+		strcpy(curMovieFilename, fname);
+	return true;
 }
 
 bool MovieData::loadSramFrom(std::vector<u8>* buf)
@@ -798,7 +809,8 @@ void FCEUI_SaveMovie(const char *fname, std::wstring author, START_FROM startFro
 
 	FCEUI_StopMovie();
 
-	openRecordingMovie(fname);
+	if (!openRecordingMovie(fname))
+		return;
 
 	currFrameCounter = 0;
 	//LagCounterReset();
@@ -1171,16 +1183,18 @@ bool mov_loadstate(EMUFILE &fp, int size)
 			currMovieData.rerecordCount = currRerecordCount;
 			currMovieData.truncateAt(currFrameCounter);
 
-			openRecordingMovie(curMovieFilename);
-			if(!osRecordingMovie)
+			if(!openRecordingMovie(curMovieFilename))
 			{
 			   driver->SetLineColor(255, 0, 0);
 			   driver->AddLine("Can't save movie file!");
+			   movieMode = MOVIEMODE_INACTIVE;
 			}
-
-			//printf("DUMPING MOVIE: %d FRAMES\n",currMovieData.records.size());
-			currMovieData.dump(*osRecordingMovie, false);
-			movieMode = MOVIEMODE_RECORD;
+			else
+			{
+				//printf("DUMPING MOVIE: %d FRAMES\n",currMovieData.records.size());
+				currMovieData.dump(*osRecordingMovie, false);
+				movieMode = MOVIEMODE_RECORD;
+			}
 		}
 	}
 	

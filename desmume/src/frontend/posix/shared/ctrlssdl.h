@@ -113,6 +113,7 @@ void uninit_joy( void);
 u16 get_joy_key(int index, bool* modified=NULL);
 u16 get_set_joy_key(int index);
 void update_keypad(u16 keys);
+void update_movie(void);
 u16 get_keypad( void);
 u32 lookup_key (u32 keyval);
 u16 lookup_joy_key (u16 keyval);

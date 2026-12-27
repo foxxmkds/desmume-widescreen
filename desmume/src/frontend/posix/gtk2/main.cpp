@@ -1644,6 +1644,10 @@ static void OpenRecent(GtkRecentChooser *chooser, gpointer user_data)
 
 static void Reset()
 {
+    // As on Windows: a reset would run the movie against a freshly started game.
+    if (movieMode == MOVIEMODE_PLAY && movie_readonly)
+        return;
+
     bool shouldBeRunning = desmume_running();
     Pause();
     NDS_Reset();
@@ -3173,6 +3177,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
             }
@@ -3186,6 +3191,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
                 // Update next frame time
@@ -3208,6 +3214,7 @@ gboolean EmuLoop(gpointer data)
 #ifdef HAVE_LIBAGG
                 Hud.fps3d = GPU->GetFPSRender3D();
 #endif
+                update_keypad(keys_latch);
                 desmume_cycle();
                 skipped_frames++;
                 // Update next frame time

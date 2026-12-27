@@ -21,6 +21,7 @@
 #include "SPU.h"
 #include "commandline.h"
 #include "NDSSystem.h"
+#include "movie.h"
 #include "frontend/modules/osd/agg/agg_osd.h"
 #include "driver.h"
 
@@ -412,6 +413,10 @@ void update_keypad(u16 keys)
 			input.G, input.F);
 	}
 	
+	// While a movie plays, the game gets only the movie's input. See update_movie().
+	if (movieMode == MOVIEMODE_PLAY)
+		return;
+
 	// Set real input
 	NDS_beginProcessingInput();
 	{
@@ -419,6 +424,18 @@ void update_keypad(u16 keys)
 		ApplyAntipodalRestriction(input);
 	}
 	NDS_endProcessingInput();
+}
+
+/* Play or record one movie frame. Call it once before each emulated frame. */
+void update_movie(void)
+{
+	if (movieMode == MOVIEMODE_PLAY)
+	{
+		NDS_beginProcessingInput();
+		FCEUMOV_HandlePlayback();
+		NDS_endProcessingInput();
+	}
+	FCEUMOV_HandleRecording();
 }
 
 /* Retrieve current NDS keypad */

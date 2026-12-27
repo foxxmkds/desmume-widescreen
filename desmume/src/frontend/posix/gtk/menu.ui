@@ -182,15 +182,15 @@
       <section>
         <item>
           <attribute name='label' translatable='yes'>Record movie _to…</attribute>
-          <attribute name='action'>app.record_movie_to</attribute>
+          <attribute name='action'>app.recordmovie</attribute>
         </item>
         <item>
           <attribute name='label' translatable='yes'>Play movie _from…</attribute>
-          <attribute name='action'>app.play_movie_from</attribute>
+          <attribute name='action'>app.playmovie</attribute>
         </item>
         <item>
           <attribute name='label' translatable='yes'>Stop movie</attribute>
-          <attribute name='action'>app.stop_movie</attribute>
+          <attribute name='action'>app.stopmovie</attribute>
         </item>
       </section>
       <section>
@@ -207,7 +207,7 @@
             </item>
             <item>
               <attribute name='label' translatable='yes'>_Stop recording</attribute>
-              <attribute name='action'>app.stop_recording</attribute>
+              <attribute name='action'>app.record_stop</attribute>
             </item>
           </section>
         </submenu>

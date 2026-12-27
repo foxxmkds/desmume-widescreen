@@ -328,6 +328,7 @@ static void desmume_cycle(struct ctrls_event_config * cfg)
       }
 
     update_keypad(cfg->keypad);     /* Update keypad */
+    update_movie();
     NDS_exec<false>();
     SPU_Emulate_user();
 }
@@ -528,6 +529,8 @@ int main(int argc, char ** argv) {
   /* Load keyboard and joystick configuration */
   keyfile = desmume_config_read_file(cli_kb_cfg, "SDLKEYS");
   desmume_config_dispose(keyfile);
+
+  my_config.process_movieCommands();
 
   if(my_config.load_slot != -1){
     loadstate_slot(my_config.load_slot);

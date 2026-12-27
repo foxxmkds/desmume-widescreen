@@ -587,11 +587,12 @@ void CommandLine::process_movieCommands()
 {
 	if(play_movie_file != "")
 	{
-		FCEUI_LoadMovie(play_movie_file.c_str(),true,false,-1);
+		const char* error = FCEUI_LoadMovie(play_movie_file.c_str(),true,false,-1);
+		if(error) printerror("Cannot play %s: %s\n", play_movie_file.c_str(), error);
 	}
 	else if(record_movie_file != "")
 	{
-		FCEUI_SaveMovie(record_movie_file.c_str(), L"", START_BLANK, NULL, FCEUI_MovieGetRTCDefault());
+		FCEUI_SaveMovie(record_movie_file.c_str(), L"", START_BLANK, "", FCEUI_MovieGetRTCDefault());
 	}
 }
 
