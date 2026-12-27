@@ -212,7 +212,7 @@ void GLDISPLAY::kill()
 		this->_texHud[i]   = 0;
 	}
 
-	wglMakeCurrent(NULL, privateContext);
+	wglMakeCurrent(NULL, NULL);
 	ReleaseDC(hwnd, privateDC);
 	wglDeleteContext(privateContext);
 	privateContext = NULL;
@@ -251,7 +251,7 @@ bool GLDISPLAY::begin(HWND hwnd)
 
 void GLDISPLAY::end()
 {
-	wglMakeCurrent(NULL, privateContext);
+	wglMakeCurrent(NULL, NULL);
 	ReleaseDC(hwnd, privateDC);
 	privateDC = NULL;
 	active = false;

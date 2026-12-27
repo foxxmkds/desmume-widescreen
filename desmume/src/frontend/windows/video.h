@@ -76,7 +76,7 @@ public:
 	void ResizeBuffers()
 	{
 		// all these stupid video filters read outside of their buffer. let's allocate too much and hope it stays filled with black. geeze
-		const int kPadSize = 4;
+		const int kPadSize = 16; // keeps the picture 64-byte aligned for the SIMD color converters
 
 		// raw buffer
 		u32* oldRawBuffer = buffer_raw;
@@ -95,7 +95,7 @@ public:
 		free_aligned(oldFilteredBuffer);
 
 		//move the buffer pointer inside it's padded area so that earlier reads won't go out of the buffer we allocated
-		buffer += (kPadSize*rawBufferWidth + kPadSize) * 4;
+		buffer += kPadSize*rawBufferWidth + kPadSize;
 
 		filterSrcSurface.Height = prefilterHeight;
 		filterSrcSurface.Width = prefilterWidth;

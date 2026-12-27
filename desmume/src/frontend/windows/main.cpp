@@ -5729,7 +5729,7 @@ LRESULT CALLBACK GFX3DSettingsDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 				}
 				else
 				{
-					bool isTempContextCreated = windows_opengl_init(); //Create a context just to get max device samples.
+					bool isTempContextCreated = windows_opengl_init() && wgl_beginOpenGL(); //Create a context just to get max device samples.
 					if (isTempContextCreated) //Creating it here because it's only needed in this window.
 					{
 						GLint maxSamplesOGL = 0;
