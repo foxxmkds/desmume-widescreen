@@ -19,7 +19,7 @@ jobs:
 
       - name: Build interface (texture-packs=true)
         run: |
-          meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+          meson setup build-interface desmume/src/frontend/interface --buildtype=release -Db_ndebug=true -Dtexture-packs=true
           ninja -C build-interface
 
       - name: Run standalone texture pack loader test
@@ -60,7 +60,7 @@ jobs:
 
       - name: Build interface (texture-packs=true)
         run: |
-          meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+          meson setup build-interface desmume/src/frontend/interface --buildtype=release -Db_ndebug=true -Dtexture-packs=true
           ninja -C build-interface
         env:
           CC: clang

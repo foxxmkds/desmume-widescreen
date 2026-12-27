@@ -40,7 +40,7 @@ jobs:
 
       - name: meson (texture-packs=true)
         run: |
-          meson setup build-on desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=true -Dtexture-packs=true
+          meson setup build-on desmume/src/frontend/posix --buildtype=release -Db_ndebug=true -Dfrontend-cli=true -Dfrontend-gtk=true -Dtexture-packs=true
           ninja -C build-on
 
       - name: Open the texture pack window
@@ -57,7 +57,7 @@ jobs:
 
       - name: meson (texture-packs=false)
         run: |
-          meson setup build-off desmume/src/frontend/posix -Dfrontend-cli=true -Dfrontend-gtk=false -Dtexture-packs=false
+          meson setup build-off desmume/src/frontend/posix --buildtype=release -Db_ndebug=true -Dfrontend-cli=true -Dfrontend-gtk=false -Dtexture-packs=false
           ninja -C build-off
 
       - name: Upload Linux artifacts

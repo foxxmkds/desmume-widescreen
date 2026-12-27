@@ -188,8 +188,9 @@ u32 GZIPROMReaderSize(void * file)
 	/* FIXME this function should first save the current
 	 * position and restore it after size calculation */
 	gzrewind((gzFile)file);
-	while (gzeof ((gzFile)file) == 0)
-		size += gzread((gzFile)file, useless, 1024);
+	int bytesRead;
+	while ((bytesRead = gzread((gzFile)file, useless, sizeof(useless))) > 0) // 0 at the end, -1 if the file is damaged
+		size += bytesRead;
 	gzrewind((gzFile)file);
 
 	return size;

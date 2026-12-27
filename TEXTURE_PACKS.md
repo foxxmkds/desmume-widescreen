@@ -120,7 +120,7 @@ The portable loader uses DeSmuME's bundled `libretro-common` (`rpng`, `rhash`, `
 Install the standard POSIX build dependencies (`meson`, `ninja-build`, `pkg-config`, `libsdl2-dev`, `libglib2.0-dev`, `libpcap-dev`, `zlib1g-dev`, and `libgtk-3-dev` for GTK). Texture packs are off by default in Meson.
 
 ~~~sh
-meson setup build-textures desmume/src/frontend/posix \
+meson setup build-textures desmume/src/frontend/posix --buildtype=release -Db_ndebug=true \
   -Dfrontend-gtk=true -Dfrontend-cli=true -Dtexture-packs=true
 ninja -C build-textures
 ~~~
@@ -132,7 +132,7 @@ The Cocoa Xcode project (`desmume/src/frontend/cocoa/DeSmuME (Latest).xcodeproj`
 To build the shared library (`libdesmume.dylib`) with Meson instead, install `meson`, `ninja`, `pkgconf`, `sdl2` and `glib`, then build from the repository root with Apple Clang:
 
 ~~~sh
-meson setup build-interface desmume/src/frontend/interface -Dtexture-packs=true
+meson setup build-interface desmume/src/frontend/interface --buildtype=release -Db_ndebug=true -Dtexture-packs=true
 ninja -C build-interface
 ~~~
 

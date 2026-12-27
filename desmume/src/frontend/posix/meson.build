@@ -33,6 +33,9 @@ endif
 
 dependencies = [dep_glib2, dep_sdl, dep_pcap, dep_zlib, dep_threads]
 
+# zlib is always linked. Without this define, compressed savestates and .gz ROMs do not open.
+add_global_arguments('-DHAVE_LIBZ', language: ['c', 'cpp'])
+
 # Modified 2026-12-19 for optional portable software texture packs (zero libpng/GLib).
 if get_option('texture-packs')
   add_global_arguments('-DNDS_TEXTURE_PACKS', language: 'cpp')
