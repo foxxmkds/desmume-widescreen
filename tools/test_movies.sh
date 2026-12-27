@@ -3,12 +3,12 @@
 # Plays and records movies with a tiny test game in both Linux programs. Needs no commercial game.
 # Run it in a virtual display: xvfb-run -a dbus-run-session -- tools/test_movies.sh path/to/desmume path/to/desmume-cli
 set -eu
-gtk=$1 cli=$2 here=$(dirname "$0")
+gtk=$1 cli=$2 here=$(dirname "$0") root=$PWD
 export XDG_CONFIG_HOME="$(mktemp -d)" GDK_BACKEND=x11 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy SDL_RENDER_DRIVER=software NO_AT_BRIDGE=1
 work=$(mktemp -d) pid= window=
 python3 "$here/make_movie_test.py" "$work"
 trap 'kill $pid 2>/dev/null || true' EXIT
-fail() { echo "FAILED: $1" >&2; import -window root movie-failure.png || true; exit 1; }
+fail() { echo "FAILED: $1" >&2; import -window root "$root/movie-failure.png" || true; exit 1; }
 action() {
 	method=$1; shift
 	gdbus call --session --dest org.desmume.DeSmuME --object-path /org/desmume/DeSmuME --method "org.gtk.Actions.$method" "$@"
@@ -81,4 +81,25 @@ for program in gtk cli; do
 	expect green "$program: the recording plays back"
 	stop quit_$program
 done
+
+# The options of the GTK program
+cp "$work/test.nds" "$work/Test: Part 2.nds"
+path=$(realpath "$gtk")
+cd "$work"
+start DeSmuME "$path" --disable-limiter 'Test: Part 2.nds'
+expect blue 'gtk: a game with a colon in its name opens'
+action Describe enablefpslimiter | grep -q '<false>' || fail '--disable-limiter has no effect'
+stop quit_gtk
+start DeSmuME "$path" --record-movie again.dsm test.nds
+expect blue 'gtk: recording starts'
+action Describe enablefpslimiter | grep -q '<true>' || fail '--disable-limiter is still on after a restart'
+echo 'ok: gtk: --disable-limiter is only for one run'
+xdotool windowfocus --sync "$window" keydown x
+expect green 'gtk: the game gets the keys while recording'
+xdotool keyup x
+timeout 20 "$path" test.nds || fail 'starting the program a second time failed'
+sleep 1
+stop quit_gtk
+grep -q '^|0|\.\{7\}A\.\{5\}000' again.dsm || fail 'starting the program a second time overwrote the recording'
+echo 'ok: gtk: starting the program a second time keeps the recording'
 echo 'Movie test passed'

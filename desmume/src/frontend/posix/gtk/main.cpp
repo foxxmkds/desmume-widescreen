@@ -239,6 +239,9 @@ static void GraphicsSettingsDialog(GSimpleAction *action, GVariant *parameter, g
 static void TexturePackSettingsDialog(GSimpleAction *, GVariant *, gpointer);
 #endif
 
+// The setting, unless --disable-limiter turns it off for this run.
+static bool fps_limiter = true;
+
 static const GActionEntry app_entries[] = {
     // File
     { "open",          OpenNdsDialog },
@@ -2991,7 +2994,7 @@ gboolean EmuLoop(gpointer data)
 
     _updateDTools();
 
-    if (!config.fpslimiter || keys_latch & KEYMASK_(KEY_BOOST - 1)) {
+    if (!fps_limiter || keys_latch & KEYMASK_(KEY_BOOST - 1)) {
         if (autoframeskip) {
             Frameskip = 0;
         } else {
@@ -3331,9 +3334,10 @@ static void ToggleFpsLimiter(GSimpleAction *action, GVariant *parameter, gpointe
 {
     GVariant *variant = g_action_get_state(G_ACTION(action));
     gboolean value = !g_variant_get_boolean(variant);
-    config.fpslimiter = value;
+    fps_limiter = value;
+    config.fpslimiter = fps_limiter;
 
-    if (config.fpslimiter)
+    if (fps_limiter)
        driver->AddLine("Fps limiter enabled");
     else
        driver->AddLine("Fps limiter disabled");
@@ -4021,8 +4025,8 @@ common_gtk_main(GApplication *app, gpointer user_data)
 	}
     UpdateDrawingAreaAspect();
 
-    if (my_config->disable_limiter || !config.fpslimiter) {
-        config.fpslimiter = false;
+    fps_limiter = config.fpslimiter && !my_config->disable_limiter;
+    if (!fps_limiter) {
         g_simple_action_set_state(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(app), "enablefpslimiter")), g_variant_new_boolean(FALSE));
     }
 
@@ -4167,6 +4171,10 @@ common_gtk_main(GApplication *app, gpointer user_data)
               loadstate_slot(my_config->load_slot);
             }
 
+            // Starting DeSmuME again comes back here. Do not repeat these, or a recording is overwritten.
+            my_config->play_movie_file = my_config->record_movie_file = "";
+            my_config->load_slot = -1;
+
             Launch(NULL, NULL, NULL);
         } else {
             GtkWidget *pDialog = gtk_message_dialog_new(GTK_WINDOW(pWindow),
@@ -4247,7 +4255,10 @@ handle_open(GApplication *application,
             gpointer user_data)
 {
     configured_features *my_config = static_cast<configured_features*>(user_data);
-    my_config->nds_file = g_file_get_path(files[0]);
+    gchar *path = g_file_get_path(files[0]);
+    if (path)
+        my_config->nds_file = path;
+    g_free(path);
     common_gtk_main(application, user_data);
 }
 
@@ -4329,6 +4340,14 @@ int main (int argc, char *argv[])
   // GTK rejects the options of DeSmuME, which are already read. Give it only the game.
   // It still handles --help, its own options and mistakes.
   std::string game = my_config.nds_file;
+  if (g_file_test(game.c_str(), G_FILE_TEST_EXISTS)) {
+    // A full path, because GTK takes a name such as "Game: Part 2.nds" for a URL
+    GFile *file = g_file_new_for_path(game.c_str());
+    gchar *path = g_file_get_path(file);
+    game = path;
+    g_free(path);
+    g_object_unref(file);
+  }
   char *args[] = { argv[0], &game[0], NULL };
   int ret = parsed ? g_application_run(G_APPLICATION(app), game.empty() ? 1 : 2, args)
                    : g_application_run(G_APPLICATION(app), argc, argv);
